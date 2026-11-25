@@ -1,7 +1,7 @@
 // Bộ máy chọn linh kiện — dùng chung cho trang web và test bằng node
 function selectParts(D, inp) {
   ["Motor","Driver","Pin","Sạc & BMS","Nguồn","Cảm biến","Truyền thông","Màn hình","ESP"].forEach(k => D[k] = D[k] || []);
-  const g = 9.81, CRR = 0.05, ACC = 1.0, SF = 1.5, RPM_MARGIN = 1.3, ETA = 0.5;
+  const g = 9.81, CRR = 0.05, ACC = 1.0, SF = 1.5, RPM_MARGIN = 1.3, RPM_TOL = 0.85, ETA = 0.5;
   const W = []; // cảnh báo
   const F = []; // các bước tính (hiển thị trong "Cách tính")
   const rc = inp.type === 'rc';
@@ -30,7 +30,8 @@ function selectParts(D, inp) {
   // ---- Motor kéo
   D.Motor.forEach(o => { if (o.kgStall == null) { const mm = /Kẹt\s*([\d.]+)\s*kg/i.exec(o.gc || ''); o.kgStall = mm ? +mm[1] : null; } });
   let mots = D.Motor.filter(o => !o.servo && o.rpm && /giảm tốc|DC/i.test(o.kind) && !/Stepper|BLDC/i.test(o.kind));
-  let inWin = mots.filter(o => o.rpm >= rpmTarget && o.rpm <= rpmTarget * 3);
+  const rpmLo = rpmTarget * RPM_TOL; // cho phép motor chậm hơn mục tiêu (đã dư 30%) tối đa 15%, sẽ có cảnh báo
+  let inWin = mots.filter(o => o.rpm >= rpmLo && o.rpm <= rpmTarget * 3);
   const kgPk = kgReq / SF * 1.2; // mô-men đỉnh khi tăng tốc, dư 20%
   const torqueOK = o => o.kg != null && !o.kgEst ? (o.kg >= kgCont && (o.kgStall == null || o.kgStall * 0.6 >= kgPk)) : o.kgStall != null ? o.kgStall * 0.6 >= kgPk : (o.kg != null ? o.kg >= kgReq : null);
   inWin = inWin.filter(o => torqueOK(o) !== false);
@@ -42,10 +43,11 @@ function selectParts(D, inp) {
   const motScore = o => Math.abs(Math.log(o.rpm / (rpmTarget * 1.5))) * 3 + (torqueOK(o) === true ? (o.kgEst ? 0.3 : 0) : 100) + (o.v == null ? 0.5 : 0) + price(o) / 400000 + (o.v > 12 ? 0.5 : 0);
   inWin = by(inWin, motScore);
   const noKnownMotor = inWin.length > 0 && !inWin.some(o => torqueOK(o) === true);
-  if (noKnownMotor) W.unshift(`⚠ QUAN TRỌNG: thư viện chưa có motor nào đã xác nhận đủ mô-men (≥ ${kgCont.toFixed(2)} kg·cm ở ${rpmTarget.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút) cho cấu hình này. Các motor đang hiện CHƯA có số mô-men và rất có thể yếu — đừng mua khi chưa xem datasheet. Thử giảm tốc độ, giảm khối lượng hoặc đổi bánh nhỏ hơn.`);
-  if (!inWin.length) W.push(`Không tìm thấy motor có tốc độ ${rpmTarget.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút trong thư viện — thử đổi đường kính bánh hoặc tốc độ.`);
-  add('motor', rc ? 'Motor kéo' : 'Motor bánh', nMot, inWin, `Cần ≥ ${rpmTarget.toFixed(0)} vòng/phút, ≥ ${kgReq.toFixed(2)} kg·cm${noKnownMotor ? ' — ⚠ chưa có motor nào đủ mô-men đã xác nhận' : ''}`);
+  if (noKnownMotor) W.unshift(`⚠ QUAN TRỌNG: thư viện chưa có motor nào đã xác nhận đủ mô-men (≥ ${kgCont.toFixed(2)} kg·cm ở ${rpmLo.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút) cho cấu hình này. Các motor đang hiện CHƯA có số mô-men và rất có thể yếu — đừng mua khi chưa xem datasheet. Thử giảm tốc độ, giảm khối lượng hoặc đổi bánh nhỏ hơn.`);
+  if (!inWin.length) W.push(`Không tìm thấy motor có tốc độ ${rpmLo.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút trong thư viện — thử đổi đường kính bánh hoặc tốc độ.`);
+  add('motor', rc ? 'Motor kéo' : 'Motor bánh', nMot, inWin, `Cần ≥ ${rpmLo.toFixed(0)} vòng/phút, ≥ ${kgReq.toFixed(2)} kg·cm${noKnownMotor ? ' — ⚠ chưa có motor nào đủ mô-men đã xác nhận' : ''}`);
   const mot = inWin[0];
+  if (mot && mot.rpm < rpmTarget) { const vReal = mot.rpm * Math.PI * Dm / 60 * 3.6; W.push(`Motor đề xuất ${mot.rpm} vòng/phút thấp hơn mức mục tiêu ${rpmTarget.toFixed(0)} (đã dư 30%) khoảng ${Math.round((1 - mot.rpm / rpmTarget) * 100)}%. Ở tốc độ định mức xe đạt ~${vReal.toFixed(1)} km/h (bạn muốn ${(v * 3.6).toFixed(1)} km/h); khi có tải tốc độ thực thường thấp hơn nên độ dư ít hơn dự kiến. Cần chạy nhanh hơn thì tăng đường kính bánh.`); }
   const Vm = mot ? (mot.v || 6) : 6;
   const Irun = Math.max(0.3, Pmot / (Vm * ETA));
   const stallGuess = o => !o ? Irun * 4 : (o.istall || (/N20|GA12/i.test(o.n) ? 0.7 : /TT|vàng|giảm tốc 3-6/i.test(o.n) ? 1.5 : /GA25|25GA|370/i.test(o.n) ? 3 : /37|JGB|GB37|ZGA/i.test(o.n) ? 5 : /RS|775|550|5840/i.test(o.n) ? 10 : Irun * 4));

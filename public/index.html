@@ -336,9 +336,9 @@ const choice = {};
 const owned = new Set();
 const saveOwned = () => { try { localStorage.setItem('xe-own', JSON.stringify([...owned])); } catch (e) {} };
 const PRESETS = {
-  line: {type:'diff2', mass:1.5, wheel:65, speed:3.6, slope:0, link:'Bluetooth', ad:['line','obstacle']},
-  rc: {type:'rc', mass:2.5, wheel:85, speed:11, slope:6, link:'ESP-NOW', ad:['imu','encoder','power']},
-  '4wd': {type:'diff4', mass:4, wheel:100, speed:5.4, slope:11, link:'WiFi', ad:['encoder','imu','display']}
+  line: {type:'diff2', mass:1.5, wheel:65, speed:3.6, slope:0, link:'Bluetooth', ad:['line','obstacle'], vmotor:'', budget:0},
+  rc: {type:'rc', mass:2.5, wheel:85, speed:11, slope:6, link:'ESP-NOW', ad:['imu','encoder','power'], vmotor:'', budget:0},
+  '4wd': {type:'diff4', mass:4, wheel:100, speed:5.4, slope:11, link:'WiFi', ad:['encoder','imu','display'], vmotor:'', budget:0}
 };
 // Số tiền: chỉ giữ chữ số, chèn dấu chấm mỗi 3 số (1.000.000)
 const digits = v => String(v ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');

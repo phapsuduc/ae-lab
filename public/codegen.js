@@ -13,7 +13,7 @@
     const c = s(cfg.chip || 'esp32').replace(/\s/g, '');
     const chip = /8266/.test(c) ? 'ESP8266' : /s3/.test(c) ? 'ESP32-S3' : /c3/.test(c) ? 'ESP32-C3' : /c6/.test(c) ? 'ESP32-C6' : /s2/.test(c) ? 'ESP32-S2' : 'ESP32';
     const d = s(cfg.driver).toUpperCase();
-    const driver = ['TB6612', 'DRV8833', 'DRV8871', 'MX1508', 'L9110', 'L298N', 'BTS7960', 'L293D', 'VNH2SP30'].find(k => d.includes(k.toUpperCase())) ||
+    const driver = ['TB6612', 'DRV8833', 'DRV8871', 'MX1508', 'L9110', 'L298N', 'BTS7960', 'L293D', 'VNH2SP30', 'A4950'].find(k => d.includes(k.toUpperCase())) ||
       (/L298/.test(d) ? 'L298N' : /8833/.test(d) ? 'DRV8833' : 'TB6612');
     const raw = (cfg.addons || []).map(s).join(' ');
     const has = re => re.test(raw);
@@ -102,11 +102,19 @@ ${rc ? '' : '  curR += constrain(right - curR, -RAMP_STEP, RAMP_STEP);\n'}  // D
     return o;
   }
 
+  function driverWarn(n, warn) {
+    if (n.driver === 'L298N') warn.push('L298N sụt áp ~2V — motor sẽ yếu hơn so với TB6612/DRV8833.');
+    if (n.driver === 'L298N') warn.push('L298N: TRƯỚC KHI cấp nguồn phải THÁO jumper ENA/ENB (để jumper thì GPIO bị nối thẳng 5V và dừng xe thành phanh); thêm điện trở 10k kéo ENA/ENB xuống GND; nguồn Vs > 12V thì tháo jumper 5V-EN của module; motor chỉ nhận khoảng Vpin − 2V.');
+    if (n.driver === 'DRV8871') warn.push('DRV8871: không tháo/đổi điện trở ILIM trên module — nó đặt ngưỡng giới hạn dòng.');
+    if (n.driver === 'DRV8833') warn.push('DRV8833: nối chân nSLEEP (EEP) lên 3.3V, nếu để hở motor có thể không chạy.');
+    if (['TB6612','L298N','DRV8833','DRV8871','MX1508','L9110','BTS7960','A4950'].includes(n.driver)) warn.push('Thêm điện trở kéo xuống 10k–100k cho các chân PWM/IN/STBY/EN: lúc ESP32 khởi động hay reset các chân này thả nổi, motor có thể giật.');
+  }
   // ======================= ARDUINO =======================
   function arduino(n, pt) {
     const files = {}, libs = [], warn = [];
     const is8266 = n.chip === 'ESP8266';
     let link = n.link;
+    if (link === 'bt' && n.chip === 'ESP32-S2') { link = 'wifi'; warn.push('ESP32-S2 không có Bluetooth/BLE — đổi sang điều khiển WiFi.'); }
     if (link === 'bt' && is8266) { link = 'wifi'; warn.push('ESP8266 không có Bluetooth — đổi sang điều khiển WiFi.'); }
     if (link === 'espnow' && is8266) warn.push('ESP8266 dùng thư viện espnow.h cũ; tay cầm sinh ra là ESP32-C3 — vẫn nói chuyện được nhưng nên thử kỹ.');
     const classic = n.chip === 'ESP32';
@@ -179,11 +187,7 @@ void motorStop();
       mc += '  }\n';
     });
     mc += '}\n\nvoid motorStop() {\n' + sides.map(sd => `  motorSet('${sd}', 0);\n`).join('') + '}\n';
-    if (n.driver === 'L298N') warn.push('L298N sụt áp ~2V — motor sẽ yếu hơn so với TB6612/DRV8833.');
-    if (n.driver === 'L298N') warn.push('L298N: TRƯỚC KHI cấp nguồn phải THÁO jumper ENA/ENB (để jumper thì GPIO bị nối thẳng 5V và dừng xe thành phanh); thêm điện trở 10k kéo ENA/ENB xuống GND; nguồn Vs > 12V thì tháo jumper 5V-EN của module; motor chỉ nhận khoảng Vpin − 2V.');
-    if (n.driver === 'DRV8871') warn.push('DRV8871: không tháo/đổi điện trở ILIM trên module — nó đặt ngưỡng giới hạn dòng.');
-    if (n.driver === 'DRV8833') warn.push('DRV8833: nối chân nSLEEP (EEP) lên 3.3V, nếu để hở motor có thể không chạy.');
-    if (['TB6612','L298N','DRV8833','DRV8871','MX1508','L9110','BTS7960'].includes(n.driver)) warn.push('Thêm điện trở kéo xuống 10k–100k cho các chân PWM/IN/STBY/EN: lúc ESP32 khởi động hay reset các chân này thả nổi, motor có thể giật.');
+    driverWarn(n, warn);
     files['src/motor.h'] = mh; files['src/motor.cpp'] = mc;
 
     // link
@@ -310,7 +314,7 @@ void linkLoop() {}
 static RF24 radio(PIN_NRF_CE, PIN_NRF_CS);
 static const uint8_t ADDR[6] = "XE001";
 void linkInit() {
-  ${pt.has('SPI_SCK') ? 'SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_NRF_CS);' : 'SPI.begin();'}
+  ${pt.has('SPI_SCK') && !is8266 ? 'SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_NRF_CS);' : 'SPI.begin();'}
   if (!radio.begin()) { Serial.println("nRF24 khong tra loi — kiem tra day va nguon 3.3V (nen co tu 10uF)"); return; }
   radio.setPALevel(RF24_PA_LOW);
   radio.setPayloadSize(sizeof(Cmd));
@@ -582,6 +586,7 @@ ${softStart(A, false)}  if (estop) motorStop();   // EN/IN về mức thấp nga
     let link = n.link;
     if (link === 'bt') { link = 'wifi'; warn.push('Bản ESP-IDF chưa kèm BLE (code BLE trong IDF dài) — dùng WiFi web joystick. Cần Bluetooth thì chọn kiểu Arduino.'); }
     if (link === 'rf') { link = 'espnow'; warn.push('ESP-IDF không có thư viện nRF24 sẵn — đổi sang ESP-NOW (không cần thêm module RF).'); }
+    driverWarn(n, warn);
     if (n.add.display) warn.push('Bản ESP-IDF chưa có code OLED — trạng thái in ra log.');
     const rc = n.type === 'rc', A = Object.assign({}, n.add), mode = drvMode(n.driver);
     if (A.obstacle && n.obstacle === 'VL53') { A.obstacle = false; warn.push('Bản ESP-IDF chưa có code VL53L0X (cần driver ST API) — bỏ tránh vật cản. Cần thì chọn kiểu Arduino.'); }

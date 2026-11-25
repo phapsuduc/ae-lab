@@ -67,7 +67,7 @@
     const drv = get('driver') || {};
     const line = get('line'), obs = get('obstacle');
     const ic = (drv.ic || '') + ' ' + (drv.n || '');
-    const driver = /TB6612/i.test(drv.ic || '') ? 'TB6612' : /L298/i.test(ic) ? 'L298N' : /BTS7960/i.test(ic) ? 'BTS7960' : /DRV8871/i.test(ic) ? 'DRV8871' : /MX1508|DRV8833|L9110/i.test(ic) ? (ic.match(/MX1508|DRV8833|L9110/i)[0].toUpperCase()) : /TB6612/i.test(ic) ? 'TB6612' : /L293/i.test(ic) ? 'L293D' : /VNH2SP30/i.test(ic) ? 'VNH2SP30' : 'DRV8833';
+    const driver = /TB6612/i.test(drv.ic || '') ? 'TB6612' : /L298/i.test(ic) ? 'L298N' : /BTS7960/i.test(ic) ? 'BTS7960' : /DRV8871/i.test(ic) ? 'DRV8871' : /MX1508|DRV8833|L9110/i.test(ic) ? (ic.match(/MX1508|DRV8833|L9110/i)[0].toUpperCase()) : /TB6612/i.test(ic) ? 'TB6612' : /L293/i.test(ic) ? 'L293D' : /VNH2SP30/i.test(ic) ? 'VNH2SP30' : /A4950/i.test(ic) ? 'A4950' : 'DRV8833';
     const unsupported = drvUnsupported(drv);
     const i2c = [];
     if ((inp.addons || []).includes('imu')) i2c.push((get('imu') || {}).ic || 'IMU');

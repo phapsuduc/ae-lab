@@ -464,7 +464,7 @@ function render(inp) {
   const pm = assignPins(cfg);
   window.APP_STATE = { cfg: Object.assign({}, inp, { pinCfg: cfg }), bom: r.slots.map(s => ({ key: s.key, label: s.label, qty: (picked(s) && picked(s).qty) || s.qty, item: picked(s) || null })), pins: pm, result: r };
   if (typeof window.onCodegen === 'function') window.onCodegen(window.APP_STATE);
-  const pinRows = pm.pins.map(p => `<tr><td data-l="Linh kiện">${esc(p.comp)}</td><td data-l="Chân">${esc(p.pin)}</td><td data-l="GPIO" class="gp">${typeof p.gpio === 'number' ? 'GPIO' + p.gpio : esc(p.gpio)}</td><td data-l="Ghi chú">${esc(p.note)}</td></tr>`).join('');
+  const pinRows = pm.pins.map(p => `<tr><td data-l="Linh kiện">${esc(p.comp)}</td><td data-l="Chân">${esc(p.pin)}</td><td data-l="GPIO" class="gp">${p.label ? esc(p.label) : typeof p.gpio === 'number' ? 'GPIO' + p.gpio : esc(p.gpio)}</td><td data-l="Ghi chú">${esc(p.note)}</td></tr>`).join('');
   const warns = r.warnings.slice();
   for (let i = warns.length - 1; i >= 0; i--) if (/vượt ngân sách/.test(warns[i])) warns.splice(i, 1);
   if (inp.budget && fit.fitted && total <= inp.budget) warns.push(`Đã tự chọn phương án rẻ hơn để vừa ngân sách ${vnd(inp.budget)} (bạn vẫn đổi được từng dòng). Kiểm tra lại mô-men/dòng nếu đổi motor, driver hay pin.`);

@@ -13,7 +13,7 @@
     const c = s(cfg.chip || 'esp32').replace(/\s/g, '');
     const chip = /8266/.test(c) ? 'ESP8266' : /s3/.test(c) ? 'ESP32-S3' : /c3/.test(c) ? 'ESP32-C3' : /c6/.test(c) ? 'ESP32-C6' : /s2/.test(c) ? 'ESP32-S2' : 'ESP32';
     const d = s(cfg.driver).toUpperCase();
-    const driver = ['TB6612', 'DRV8833', 'DRV8871', 'MX1508', 'L9110', 'L298N', 'BTS7960'].find(k => d.includes(k.toUpperCase())) ||
+    const driver = ['TB6612', 'DRV8833', 'DRV8871', 'MX1508', 'L9110', 'L298N', 'BTS7960', 'L293D', 'VNH2SP30'].find(k => d.includes(k.toUpperCase())) ||
       (/L298/.test(d) ? 'L298N' : /8833/.test(d) ? 'DRV8833' : 'TB6612');
     const raw = (cfg.addons || []).map(s).join(' ');
     const has = re => re.test(raw);
@@ -50,12 +50,13 @@
     });
     o += `\n#define LINE_COUNT ${pt.lines.length}\n`;
     if (pt.lines.length) o += `static const int LINE_PINS[LINE_COUNT] = {${pt.lines.map(r => pt.id(r)).join(', ')}};\n`;
+    else if (n.add.line && pt.has('line_i2c')) o += '// Dò line I2C: nối vào bus I2C (SDA/SCL), tool chưa sinh code đọc cho module này — dùng thư viện của nhà sản xuất\nstatic const int LINE_PINS[1] = {-1};\n';
     else if (n.add.line) o += '// CHƯA CÓ CHÂN cho thanh dò line (hết GPIO) — dò line sẽ không chạy\nstatic const int LINE_PINS[1] = {-1};\n';
     return o;
   }
 
   // Kiểu điều khiển driver: 'dirpwm' = PWM + IN1/IN2 (TB6612, L298N); 'dual' = 2 chân PWM (DRV8833, MX1508, L9110, BTS7960)
-  const drvMode = d => (d === 'TB6612' || d === 'L298N') ? 'dirpwm' : 'dual';
+  const drvMode = d => (d === 'TB6612' || d === 'L298N' || d === 'L293D' || d === 'VNH2SP30') ? 'dirpwm' : 'dual';
 
   // INA: biểu thức đọc áp/dòng theo IC (rd = tên hàm đọc thanh ghi 16 bit có dấu)
   const inaName = n => /INA226/.test(n.powerIc) ? 'INA226' : /INA3221/.test(n.powerIc) ? 'INA3221 (kênh 1)' : 'INA219';
@@ -71,10 +72,12 @@
   }
   // Khởi động mềm (giới hạn tốc độ thay đổi ga) + ngắt khi kẹt bánh nếu có encoder
   function softStart(A, rc) {
-    let o = `  // Khởi động mềm: ga thay đổi tối đa RAMP_STEP mỗi vòng → dòng khởi động thấp, đỡ cháy driver
+    let o = `  // Khởi động mềm: ga thay đổi tối đa RAMP_STEP mỗi vòng → dòng khởi động thấp, đỡ cháy driver (riêng dừng khẩn thì cắt ngay)
   static int curL = 0${rc ? '' : ', curR = 0'};
   curL += constrain(left - curL, -RAMP_STEP, RAMP_STEP);
-${rc ? '' : '  curR += constrain(right - curR, -RAMP_STEP, RAMP_STEP);\n'}`;
+${rc ? '' : '  curR += constrain(right - curR, -RAMP_STEP, RAMP_STEP);\n'}  // Dừng khẩn (mất lệnh / vật cản): về 0 NGAY, không ramp
+  if (estop) { curL = 0;${rc ? '' : ' curR = 0;'} }
+`;
     if (A.encoder) o += `  // Chống kẹt: đang cấp ga lớn mà encoder gần như không quay quá STALL_MS → ngắt motor 1 s
   static uint32_t stallSince = 0, stallUntil = 0;
   bool stalled = (abs(curL) > 150 && fabsf(encRate(0)) < STALL_RATE)${rc ? '' : ' || (abs(curR) > 150 && fabsf(encRate(1)) < STALL_RATE)'};
@@ -122,6 +125,7 @@ ${rc ? '' : '  curR += constrain(right - curR, -RAMP_STEP, RAMP_STEP);\n'}`;
 #define MAX_PWM         ${n.maxPwm}    // ${n.maxPwm < 255 ? 'ĐÃ GIỚI HẠN: pin đầy cao hơn điện áp motor → duty tối đa ' + Math.round(n.maxPwm / 2.55) + '%' : 'pin không cao hơn điện áp motor nên dùng hết 255'}
 #define RAMP_STEP       6      // khởi động mềm: tăng/giảm tối đa 6 đơn vị mỗi vòng 5 ms (~0,2 s từ 0 lên hết ga) → giảm dòng đỉnh
 #define STOP_DISTANCE_CM 15    // tránh vật cản: dừng khi gần hơn
+#define WIFI_AP_PASS    "12345678"   // mật khẩu WiFi AP (chế độ WiFi) — ĐỔI trước khi dùng thật (>= 8 ký tự)
 ${n.add.encoder ? '#define STALL_MS        500    // kẹt bánh: đang cấp ga mà encoder gần như đứng yên quá 0,5 s → ngắt motor 1 s\n#define STALL_RATE      20     // xung/giây — dưới mức này coi như bánh không quay\n' : ''}${n.add.line && n.lineAnalog ? '#define LINE_THRESHOLD  2000   // thanh dò line analog: giá trị ADC (0..4095) lớn hơn ngưỡng → thấy vạch. Chỉnh theo sàn thi\n' : ''}${rc ? '#define SERVO_CENTER_US 1500\n#define SERVO_RANGE_US  400    // lệch tối đa ±400 µs quanh tâm' : ''}
 `;
     files['include/pins.h'] = pinsH(pt, n);
@@ -193,7 +197,7 @@ extern volatile uint32_t lastCmdMs;   // thời điểm nhận lệnh cuối —
 void linkInit();
 void linkLoop();
 `;
-    let lc = '#include "link.h"\n#include "pins.h"\n';
+    let lc = '#include "link.h"\n#include "pins.h"\n#include "config.h"\n';
     lc += 'volatile Cmd cmd = {0, 0, 0};\nvolatile uint32_t lastCmdMs = 0;\n\n';
     lc += `// Lệnh dạng chữ "x,y,nut\\n" (vd "0,100,0") — dùng cho Bluetooth
 static void parseText(String s) {
@@ -257,7 +261,7 @@ p.addEventListener('touchmove',mv);p.addEventListener('touchstart',mv);p.addEven
 setInterval(()=>{document.getElementById('s').textContent=x+','+y;fetch('/cmd?x='+x+'&y='+y).catch(()=>{})},80);</script></body></html>)HTML";
 void linkInit() {
   WiFi.mode(WIFI_AP);
-  WiFi.softAP("XE-ESP32", "12345678");
+  WiFi.softAP("XE-ESP32", WIFI_AP_PASS);
   web.on("/", []() { web.send_P(200, "text/html", PAGE); });
   web.on("/cmd", []() {
     cmd.x = constrain(web.arg("x").toInt(), -127, 127);
@@ -341,7 +345,7 @@ int lineError(bool &lost) {
   return cnt ? sum / cnt : 0;
 }
 `;
-      init += n.lineAnalog ? '  analogReadResolution(12);   // ADC 0..4095\n' : '  for (int i = 0; i < LINE_COUNT; i++) pinMode(LINE_PINS[i], INPUT);\n';
+      init += n.lineAnalog ? (n.chip === 'ESP8266' ? '' : '  analogReadResolution(12);   // ADC 0..4095\n') : '  for (int i = 0; i < LINE_COUNT; i++) pinMode(LINE_PINS[i], INPUT);\n';
     }
     if (A.obstacle && n.obstacle === 'VL53') {
       libs.push('pololu/VL53L0X @ ^1.3.1');
@@ -488,7 +492,7 @@ void canSendStatus(int16_t left, int16_t right, uint16_t mv) {
 #include "motor.h"
 #include "link.h"
 #include "sensors.h"
-
+${is8266 ? '' : '#include <esp_task_wdt.h>\n'}
 `;
     if (rc) {
       m += `// Servo lái dùng LEDC 50 Hz (không cần thư viện)
@@ -504,13 +508,21 @@ ${is8266 ? '  analogWriteFreq(50); analogWrite(PIN_SERVO, (long)us * 255 / 20000
   delay(300);
 ${rc && !is8266 ? '  ledcAttach(PIN_SERVO, 50, 14);\n  servoWriteUs(SERVO_CENTER_US);\n' : ''}  sensorsInit();
   linkInit();
+  // Watchdog: bật SAU khi WiFi/BLE/ESP-NOW khởi tạo xong (init lâu có thể > timeout). Loop treo >2 s → reset, chân motor về mức an toàn.
+${is8266 ? '  ESP.wdtEnable(2000);   // ESP8266: watchdog phần mềm (loop() phải trả về / gọi delay)' : `  {
+    esp_task_wdt_config_t wdt = { .timeout_ms = 2000, .idle_core_mask = 0, .trigger_panic = true };   // Arduino-ESP32 core 3.x (IDF 5)
+    if (esp_task_wdt_reconfigure(&wdt) != ESP_OK) esp_task_wdt_init(&wdt);
+    esp_task_wdt_add(NULL);   // đăng ký loopTask
+  }`}
   Serial.println("Xe san sang");
 }
 
 void loop() {
+${is8266 ? '  ESP.wdtFeed();' : '  esp_task_wdt_reset();'}
   linkLoop();
 ${A.encoder ? '  encUpdate();\n' : ''}  int x = cmd.x, y = cmd.y;   // -127..127
   bool alive = millis() - lastCmdMs < FAILSAFE_MS;
+  bool estop = !alive;   // dừng khẩn: mất lệnh hoặc có vật cản → ga = 0 ngay, không ramp
 `;
     if (A.line) m += `
   // Nút bit 0 bật chế độ tự dò line (P controller). Kp cần chỉnh theo xe.
@@ -527,21 +539,21 @@ ${A.encoder ? '  encUpdate();\n' : ''}  int x = cmd.x, y = cmd.y;   // -127..127
     if (A.obstacle) m += `
   static uint32_t tDist = 0; static int dist = 999;
   if (millis() - tDist > 60) { dist = distanceCm(); tDist = millis(); }   // đo 60 ms/lần để tránh dội âm
-  if (y > 0 && dist < STOP_DISTANCE_CM) y = 0;   // có vật cản phía trước → không cho tiến
+  if (y > 0 && dist < STOP_DISTANCE_CM) { y = 0; estop = true; }   // có vật cản phía trước → dừng ngay
 `;
     if (rc) m += `
   // Xe RC: y → motor kéo, x → góc servo
   int left = constrain(y * 2, -255, 255), right = left;
   (void)right;   // xe RC chỉ có 1 motor kéo
-${softStart(A, true)}  motorSet('L', curL);
+${softStart(A, true)}  if (estop) motorStop(); else motorSet('L', curL);
   servoWriteUs(SERVO_CENTER_US + (long)x * SERVO_RANGE_US / 127);
 `;
     else m += `
   // Trộn vi sai: rẽ phải → bánh trái nhanh hơn
   int left = constrain((y + x) * 2, -255, 255);
   int right = constrain((y - x) * 2, -255, 255);
-${softStart(A, false)}  motorSet('L', curL);
-  motorSet('R', curR);${n.type === '4wd' ? '   // 4 bánh: motorSet bên trái/phải chạy luôn motor phụ cùng bên' : ''}
+${softStart(A, false)}  if (estop) motorStop();   // EN/IN về mức thấp ngay
+  else { motorSet('L', curL); motorSet('R', curR); }${n.type === '4wd' ? '   // 4 bánh: motorSet bên trái/phải chạy luôn motor phụ cùng bên' : ''}
 `;
     if (A.display || A.power || canOn || A.imu) {
       m += `
@@ -580,7 +592,7 @@ ${softStart(A, false)}  motorSet('L', curL);
     files['include/pins.h'] = pinsH(pt, n);
     files['CMakeLists.txt'] = `cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(${n.name.replace(/[^a-zA-Z0-9_-]/g, '_')})\n`;
     files['src/CMakeLists.txt'] = 'idf_component_register(SRCS "main.c" INCLUDE_DIRS "../include")\n';
-    files['sdkconfig.defaults'] = 'CONFIG_ESP_TASK_WDT_TIMEOUT_S=10\nCONFIG_FREERTOS_HZ=1000\n' + (/C3|C6|S3/.test(n.chip) ? 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y\n' : '');   // log qua USB, không chiếm UART0
+    files['sdkconfig.defaults'] = 'CONFIG_ESP_TASK_WDT_EN=y\nCONFIG_ESP_TASK_WDT_INIT=y\nCONFIG_ESP_TASK_WDT_TIMEOUT_S=2\nCONFIG_ESP_TASK_WDT_PANIC=y\nCONFIG_FREERTOS_HZ=1000\n' + (/C3|C6|S3/.test(n.chip) ? 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y\n' : '');   // log qua USB, không chiếm UART0
 
     // LEDC channel allocation
     const ch = []; // macro chân PWM theo thứ tự kênh LEDC
@@ -600,6 +612,7 @@ ${softStart(A, false)}  motorSet('L', curL);
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
 #include "esp_wifi.h"
@@ -611,6 +624,7 @@ ${link === 'espnow' ? '#include "esp_now.h"\n' : '#include "esp_http_server.h"\n
 
 static const char *TAG = "xe";
 #define FAILSAFE_US (500 * 1000)
+#define WIFI_AP_PASS "12345678"   // mật khẩu WiFi AP — ĐỔI trước khi dùng thật (>= 8 ký tự)
 #define MAX_PWM ${n.maxPwm}   // ${n.maxPwm < 255 ? 'đã giới hạn vì pin đầy cao hơn điện áp motor' : 'dùng hết dải'}
 #define RAMP_STEP 24   // khởi động mềm: ga đổi tối đa 24/20 ms (~0,2 s lên hết ga)
 
@@ -704,7 +718,7 @@ static esp_err_t h_cmd(httpd_req_t *r) {
 }
 static void link_init(void) {
   wifi_base(WIFI_MODE_AP);
-  wifi_config_t ap = { .ap = { .ssid = "XE-ESP32", .password = "12345678", .max_connection = 2, .authmode = WIFI_AUTH_WPA2_PSK } };
+  wifi_config_t ap = { .ap = { .ssid = "XE-ESP32", .password = WIFI_AP_PASS, .max_connection = 2, .authmode = WIFI_AUTH_WPA2_PSK } };
   ap.ap.ssid_len = strlen("XE-ESP32");
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
   ESP_ERROR_CHECK(esp_wifi_start());
@@ -810,16 +824,20 @@ static void can_status(int16_t l, int16_t r, uint16_t mv) {
 static void task_control(void *arg) {
   TickType_t last = xTaskGetTickCount();
 ${A.obstacle ? '  int dist = 999;\n' : ''}  int k = 0, cur_l = 0${rc ? '' : ', cur_r = 0'};
+  esp_task_wdt_add(NULL);   // đăng ký watchdog (task tạo SAU khi WiFi/link init xong); treo >2 s → panic/reset
   for (;;) {
+    esp_task_wdt_reset();
     int x = s_cmd.x, y = s_cmd.y;
     int alive = esp_timer_get_time() - s_last_cmd_us < FAILSAFE_US;
 ${A.line ? `    if (alive && (s_cmd.buttons & 1)) { int lost; int e = line_error(&lost); x = lost ? 0 : e * 9 / 10; y = lost ? 0 : 70; }
-` : ''}    if (!alive) { x = 0; y = 0; }
-${A.obstacle ? '    if (k % 3 == 0) dist = distance_cm();\n    if (y > 0 && dist < 15) y = 0;\n' : ''}${rc ? `    int left = y * 2, right = left;
+` : ''}    int estop = !alive;   // dừng khẩn: ga = 0 ngay, không ramp
+    if (!alive) { x = 0; y = 0; }
+${A.obstacle ? '    if (k % 3 == 0) dist = distance_cm();\n    if (y > 0 && dist < 15) { y = 0; estop = 1; }\n' : ''}${rc ? `    int left = y * 2, right = left;
 ` : `    int left = (y + x) * 2, right = (y - x) * 2;
-`}    // khởi động mềm
+`}    // khởi động mềm (riêng dừng khẩn thì cắt ngay)
     cur_l += left > cur_l + RAMP_STEP ? RAMP_STEP : (left < cur_l - RAMP_STEP ? -RAMP_STEP : left - cur_l);
-${rc ? '' : '    cur_r += right > cur_r + RAMP_STEP ? RAMP_STEP : (right < cur_r - RAMP_STEP ? -RAMP_STEP : right - cur_r);\n'}${rc ? `    motor_set(0, cur_l);
+${rc ? '' : '    cur_r += right > cur_r + RAMP_STEP ? RAMP_STEP : (right < cur_r - RAMP_STEP ? -RAMP_STEP : right - cur_r);\n'}    if (estop) { cur_l = 0;${rc ? '' : ' cur_r = 0;'} }
+${rc ? `    motor_set(0, cur_l);
     servo_us(1500 + x * 400 / 127);
 ` : `    motor_set(0, cur_l); motor_set(1, cur_r);
 `}    if (++k % 10 == 0) {
@@ -933,8 +951,9 @@ ${n.link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
 - **Motor lấy điện từ pin qua driver, KHÔNG lấy từ USB/5V của ESP.**
 - **Nối chung GND** giữa pin, driver, ESP và cảm biến.
 - HC-SR04: chân **ECHO ra 5V** — chia áp (vd 1 kΩ nối tiếp + 2 kΩ xuống GND) trước khi vào ESP.
-- Lần đầu chạy thử: kê bánh xe lên khỏi mặt bàn. Mất lệnh quá 0,5 s xe tự dừng (failsafe).
+- Lần đầu chạy thử: kê bánh xe lên khỏi mặt bàn. Mất lệnh quá 0,5 s hoặc gặp vật cản thì xe **dừng ngay** (không ramp); có watchdog 2 s tự reset nếu vòng lặp bị treo (chân motor khởi động ở mức an toàn).
 - \`MAX_PWM\` = **${n.maxPwm}**${n.maxPwm < 255 ? ' (đã tự giới hạn vì pin đầy cao hơn điện áp motor — đừng tăng lên 255)' : ''}. Đổi pin cao áp hơn thì giảm lại.
+${n.link === 'wifi' ? '- **Bảo mật WiFi:** xe phát WiFi AP với mật khẩu cố định `12345678` — ai biết/đoán được mật khẩu và đứng gần xe đều điều khiển được. Hãy đổi `WIFI_AP_PASS` (Arduino: `include/config.h`; ESP-IDF: đầu `src/main.c`; tối thiểu 8 ký tự) trước khi mang đi thi/biểu diễn.\n' : ''}${n.link === 'espnow' ? '- **Bảo mật ESP-NOW:** tay cầm gửi **broadcast, không mã hóa** — bất kỳ ESP nào gần xe cũng có thể gửi lệnh điều khiển xe. Chỉ dùng nơi an toàn; ESP-NOW ở đây không có mật khẩu để đổi, và nên điền `XE_MAC` để chỉ gửi đúng xe.\n' : ''}- **Pin yếu / quá dòng chỉ ghi log, KHÔNG tự cắt:** code chỉ in cảnh báo điện áp pin thấp hoặc dòng cao ra Serial/log, không tự ngắt motor. Tự theo dõi pin (Li-ion không xả dưới ~3,0 V/cell) và dừng xe khi pin yếu hoặc driver nóng.
 - Code có **khởi động mềm** (\`RAMP_STEP\`): ga tăng dần ~0,2 s để giảm dòng đỉnh qua driver.${n.add.encoder ? ' Có **chống kẹt bánh**: cấp ga mà encoder không quay quá 0,5 s thì ngắt motor 1 s.' : ' Không có encoder nên không tự phát hiện kẹt bánh — đừng giữ ga khi xe bị chặn.'}
 ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\n') + '\n' : ''}`;
   }

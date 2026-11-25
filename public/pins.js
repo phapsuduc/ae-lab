@@ -33,7 +33,7 @@
     },
     'ESP8266': {
       pref: [5, 4, 14, 12, 13],
-      strap: [16, 15, 0, 2], inOnly: [], adc: ['A0'],
+      strap: [16, 15, 0, 2], inOnly: [], adc: [17], adcLabel: { 17: 'A0' },   // A0 = 17 trong Arduino core ESP8266 (số, để codegen đọc được)
       i2c: [4, 5], spi: { sck: 14, miso: 12, mosi: 13 }, uart2: [], pwmCh: 8,
       notes: { 16: 'GPIO16 (D0) không có PWM/ngắt', 15: 'GPIO15 (D8) strapping — phải ở mức thấp lúc khởi động', 0: 'GPIO0 (D3) strapping — phải cao lúc khởi động', 2: 'GPIO2 (D4) strapping + LED' },
       avoidNote: 'ESP8266 rất ít chân: chỉ 1 ADC (A0), không có CAN; nên dùng ESP32 nếu cần nhiều cảm biến.'
@@ -46,6 +46,20 @@
     avoidNote: 'Đã tránh GPIO19/20 (USB), GPIO26–32 (flash/PSRAM), GPIO33–37 (octal), GPIO43/44 (UART0). GPIO46 chỉ-vào.'
   });
 
+  // Driver mà sơ đồ chân 'PWM/IN1/IN2' của tool KHÔNG điều khiển được → trả lý do (chuỗi), ngược lại null
+  function drvUnsupported(drv) {
+    const ic = String(drv.ic || ''), n = String(drv.n || ''), kind = String(drv.kind || ''), ctl = String(drv.ctl || '');
+    const all = [ic, n, kind, ctl].join(' ');
+    if (/I2C/i.test(all)) return 'module điều khiển qua I2C (có vi điều khiển/IC riêng trên board)';
+    if (/stepper|bước|STEP\/DIR/i.test(all) || /^(A4988|DRV8825|ULN2003|TMC22\d\d|A3967|TB6600|DM\d{3})$/i.test(ic.trim())) return 'driver động cơ bước (STEP/DIR hoặc 4 chân cuộn dây)';
+    if (/\bESC\b|BLDC|không chổi|brushless/i.test(all)) return 'ESC/BLDC (điều khiển bằng xung servo hoặc giao thức riêng)';
+    if (/1 chiều|MOSFET/i.test(kind)) return 'mạch MOSFET/chỉnh tốc 1 chiều (không có chân đảo chiều IN1/IN2)';
+    if (/servo|UART|\bLIN\b/i.test(kind + ' ' + ctl)) return 'driver servo / bus UART';
+    if (/L298P/i.test(ic + ' ' + n) || (/shield/i.test(n) && /L29[38]/i.test(ic + ' ' + n))) return 'shield L298P/L293D cho Arduino (chân cố định; L293D shield điều khiển qua thanh ghi dịch 74HC595)';
+    if (/2 chiều/i.test(kind) && !ic.trim()) return 'cầu H không rõ IC/chân điều khiển (PWM/DIR tuỳ module)';
+    return null;
+  }
+
   function cfgFrom(inp, res, pick) {
     // inp: form; res: kết quả selectParts; pick(slot) -> lựa chọn đang chọn
     const get = k => { const s = res.slots.find(x => x.key === k); return s ? (pick ? pick(s) : s.opts[0]) : null; };
@@ -53,34 +67,52 @@
     const drv = get('driver') || {};
     const line = get('line'), obs = get('obstacle');
     const ic = (drv.ic || '') + ' ' + (drv.n || '');
-    const driver = /TB6612/i.test(drv.ic || '') ? 'TB6612' : /L298/i.test(ic) ? 'L298N' : /BTS7960/i.test(ic) ? 'BTS7960' : /DRV8871/i.test(ic) ? 'DRV8871' : /MX1508|DRV8833|L9110/i.test(ic) ? (ic.match(/MX1508|DRV8833|L9110/i)[0].toUpperCase()) : /TB6612/i.test(ic) ? 'TB6612' : 'DRV8833';
+    const driver = /TB6612/i.test(drv.ic || '') ? 'TB6612' : /L298/i.test(ic) ? 'L298N' : /BTS7960/i.test(ic) ? 'BTS7960' : /DRV8871/i.test(ic) ? 'DRV8871' : /MX1508|DRV8833|L9110/i.test(ic) ? (ic.match(/MX1508|DRV8833|L9110/i)[0].toUpperCase()) : /TB6612/i.test(ic) ? 'TB6612' : /L293/i.test(ic) ? 'L293D' : /VNH2SP30/i.test(ic) ? 'VNH2SP30' : 'DRV8833';
+    const unsupported = drvUnsupported(drv);
     const i2c = [];
     if ((inp.addons || []).includes('imu')) i2c.push((get('imu') || {}).ic || 'IMU');
     if ((inp.addons || []).includes('display')) i2c.push('OLED');
     if ((inp.addons || []).includes('power')) i2c.push((get('power') || {}).ic || 'INA219');
     let obstacle = null;
     if (obs) { if (/VL53|ToF|laser/i.test(obs.ic + ' ' + obs.n)) { obstacle = 'VL53'; i2c.push('VL53L0X'); } else obstacle = 'HC-SR04'; }
-    let lineN = 0, lineAnalog = false;
-    if (line) { const m = /(\d)\s*(mắt|kênh|led|ch)/i.exec(line.n); lineN = m ? +m[1] : (/QTR-8|8 Led/i.test(line.n) ? 8 : 5); lineAnalog = /analog|QTR-\d+A|-A\b/i.test(line.n + ' ' + (line.bus || '')); }
+    let lineN = 0, lineAnalog = false, lineI2c = null;
+    if (line) {
+      const m = /(\d)\s*(mắt|kênh|led|ch)/i.exec(line.n); lineN = m ? +m[1] : (/QTR-8|8 Led/i.test(line.n) ? 8 : 5);
+      if (/I2C/i.test([line.n, line.ic, line.kind, line.bus, line.ctl, line.giao_tiep].join(' '))) {
+        // Thanh dò line I2C: không cấp GPIO riêng, dùng chung SDA/SCL
+        const mk = /MKE-\w+/i.exec(line.n); lineI2c = mk ? mk[0].toUpperCase() : 'Line I2C'; i2c.push(lineI2c);
+      } else lineAnalog = /analog|QTR-\d+A|-A\b/i.test(line.n + ' ' + (line.bus || ''));
+    }
     return {
       chip: esp.chip || 'ESP32', octal: /N\d+R8|R8\b|octal/i.test(esp.n || '') || /8/.test(String(esp.psram || '')),
       driver, nMot: res.calc.nMot || (inp.type === 'diff4' ? 4 : inp.type === 'rc' ? 1 : 2), drvCh: drv.ch || 2,
       servo: inp.type === 'rc', encoder: (inp.addons || []).includes('encoder'),
-      line: lineN ? { n: lineN, analog: lineAnalog } : null, obstacle, i2c,
+      line: lineN ? (lineI2c ? { n: lineN, analog: false, i2c: true, name: lineI2c } : { n: lineN, analog: lineAnalog }) : null, obstacle, i2c, unsupported,
       rf: inp.link === 'RF', can: (inp.addons || []).includes('can'), link: inp.link
     };
   }
 
-  function assignPins(cfg) {
+  function assignCore(cfg, reserveAdc) {
     const C = CHIPS[cfg.chip];
     if (!C) return { pins: [], warnings: [`Chưa có bảng chân cho ${cfg.chip} — chưa gán chân tự động được, hãy chọn ESP32 / S2 / S3 / C3 / C6.`], unused: [], note: '', chip: cfg.chip };
+    if (cfg.line && cfg.line.i2c && !(cfg.i2c && cfg.i2c.length)) cfg = Object.assign({}, cfg, { i2c: [cfg.line.name || 'Line I2C'] });
     const pins = [], warnings = [];
+    if (cfg.unsupported) warnings.push(`Driver này không điều khiển được bằng sơ đồ chân/code tool sinh ra (${cfg.unsupported}) — đọc datasheet module. Các chân motor bên dưới chỉ là giả định kiểu PWM/IN1/IN2, KHÔNG dùng để đấu.`);
     const used = new Set();
     const free = C.pref.concat(C.strap);
     let pwmUsed = 0;
     // Giữ trước các chân bus cố định (I2C, SPI) để motor không chiếm mất
     if (cfg.i2c && cfg.i2c.length) C.i2c.forEach(g => used.add(g));
     if (cfg.rf) [C.spi.sck, C.spi.miso, C.spi.mosi].forEach(g => used.add(g));
+    // Dò line analog: giữ trước chân ADC1 (ưu tiên chân chỉ-vào, rồi chân ít được motor/encoder cần) để encoder/motor không chiếm hết
+    let reserved = [];
+    if (reserveAdc && cfg.line && cfg.line.analog && !cfg.line.i2c) {
+      const order = C.pref.concat(C.strap);
+      reserved = C.adc.filter(g => !used.has(g))
+        .sort((a, b) => (C.inOnly.includes(b) - C.inOnly.includes(a)) || (order.indexOf(b) - order.indexOf(a)))
+        .slice(0, cfg.line.n);
+      reserved.forEach(g => used.add(g));
+    }
     const take = (dir, opts = {}) => {
       // dir: 'out' | 'in' | 'adc'
       const pool = [];
@@ -101,13 +133,15 @@
       if (g === null || g === undefined) { warnings.push(`Hết chân trống cho ${comp} – ${pin}. Chọn ESP nhiều chân hơn (ESP32/ESP32-S3 DevKit) hoặc bớt chức năng.`); return; }
       if (opts.pwm) pwmUsed++;
       const n = [opts.note, C.notes[g] && C.strap.includes(g) ? C.notes[g] : ''].filter(Boolean).join('; ');
-      pins.push({ comp, pin, role, gpio: g, dir: dir === 'out' ? 'OUT' : 'IN', note: n });
+      const o = { comp, pin, role, gpio: g, dir: dir === 'out' ? 'OUT' : 'IN', note: n };
+      if (C.adcLabel && C.adcLabel[g] && opts.adc) { o.label = C.adcLabel[g]; o.note = [`Chân ${C.adcLabel[g]} (ADC duy nhất) — Arduino ESP8266 định nghĩa ${C.adcLabel[g]} = ${g}; NodeMCU/Wemos có chia áp sẵn 0–3.3V, chip trần chỉ 0–1V`, n].filter(Boolean).join('; '); }
+      pins.push(o);
     };
 
     // ---- Motor
     const M = cfg.nMot || 2;
     const motName = i => (M === 1 ? 'Motor kéo' : `Motor ${['trái', 'phải', 'trái sau', 'phải sau'][i] || i + 1}`);
-    const chPerBoard = cfg.driver === 'BTS7960' || cfg.driver === 'DRV8871' ? 1 : 2;
+    const chPerBoard = cfg.driver === 'BTS7960' || cfg.driver === 'DRV8871' || cfg.driver === 'VNH2SP30' ? 1 : 2;
     const ab = ['A', 'B'];
     for (let i = 0; i < M; i++) {
       const board = Math.floor(i / chPerBoard) + 1, ch = chPerBoard === 1 ? '' : ab[i % chPerBoard];
@@ -129,9 +163,26 @@
           put(comp, 'LPWM', `motor${i}_in2`, 'out', { pwm: true, noStrap: true });
           put(comp, 'R_EN + L_EN', `motor${i}_en`, 'out', { noStrap: true, note: 'Nối chung R_EN và L_EN vào 1 chân này. HIGH = chạy, LOW = ngắt hẳn cầu H (motor thả trôi). KHÔNG nối cứng 3.3V: khi PWM = 0 mà EN còn bật thì 2 MOSFET dưới nối tắt motor → phanh gấp → xung dòng ngược làm hỏng linh kiện' });
           break;
-        default: // DRV8833, MX1508, L9110, DRV8871: 2 chân PWM mỗi motor
-          put(comp, `${ch}IN1`, `motor${i}_in1`, 'out', { pwm: true, noStrap: true });
-          put(comp, `${ch}IN2`, `motor${i}_in2`, 'out', { pwm: true, noStrap: true });
+        case 'L293D': {
+          // L293D: EN nhận PWM (tốc độ), IN1/IN2 là mức số (chiều) — nhãn chân khác nhau tuỳ module
+          const b = i % 2;
+          put(comp, b ? 'EN3,4 (ENB)' : 'EN1,2 (ENA)', `motor${i}_pwm`, 'out', { pwm: true, noStrap: true, note: 'EN nhận PWM. Nên có điện trở 10k xuống GND để motor không giật lúc ESP khởi động. L293D sụt áp ~1.4V, 0.6A/kênh — nhãn chân tuỳ module, đối chiếu silk' });
+          put(comp, b ? 'IN3' : 'IN1', `motor${i}_in1`, 'out', { noStrap: true });
+          put(comp, b ? 'IN4' : 'IN2', `motor${i}_in2`, 'out', { noStrap: true });
+          break;
+        }
+        case 'VNH2SP30':
+          put(comp, 'PWM', `motor${i}_pwm`, 'out', { pwm: true, noStrap: true, note: 'PWM tối đa theo datasheet module (thường ≤ 20 kHz); module logic 5V — nếu nhận 3.3V không ổn thì dùng level shifter' });
+          put(comp, 'INA', `motor${i}_in1`, 'out', { noStrap: true });
+          put(comp, 'INB', `motor${i}_in2`, 'out', { noStrap: true, note: 'INA/INB là mức số chọn chiều/phanh. Chân ENA/ENB (diag) để theo mặc định của module — nếu motor không chạy, kiểm tra chúng có được kéo lên chưa' });
+          break;
+        default: { // DRV8833, MX1508, L9110, DRV8871: 2 chân PWM mỗi motor
+          const lab = cfg.driver === 'MX1508' ? [`IN${(i % 2) * 2 + 1}`, `IN${(i % 2) * 2 + 2}`]
+            : cfg.driver === 'L9110' ? (cfg.drvCh === 1 ? ['IA', 'IB'] : [`${ch}-1A`, `${ch}-1B`])
+            : [`${ch}IN1`, `${ch}IN2`];
+          put(comp, lab[0], `motor${i}_in1`, 'out', { pwm: true, noStrap: true });
+          put(comp, lab[1], `motor${i}_in2`, 'out', { pwm: true, noStrap: true });
+        }
       }
     }
     if (cfg.driver === 'DRV8833') pins.push({ comp: 'Driver DRV8833', pin: 'nSLEEP (EEP)', role: 'sleep', gpio: '3V3', dir: '—', note: 'Nối 3.3V để luôn bật (module thường đã kéo lên sẵn)' });
@@ -154,11 +205,13 @@
     }
 
     // ---- Dò line
-    if (cfg.line) {
-      const adcFree = C.adc.filter(g => !used.has(g)).length;
-      if (cfg.line.analog && adcFree < cfg.line.n) { warnings.push(`Không đủ ${cfg.line.n} chân ADC1 cho dò line analog — chuyển sang đọc digital.`); cfg = Object.assign({}, cfg, { line: { n: cfg.line.n, analog: false } }); }
+    if (cfg.line && cfg.line.i2c) {
+      pins.push({ comp: `Cảm biến dò line (${cfg.line.name || 'I2C'}, ${cfg.line.n} kênh)`, pin: 'SDA / SCL', role: 'line_i2c', gpio: 'I2C (SDA/SCL dùng chung)', dir: '—', note: 'Không cấp GPIO riêng: nối song song vào bus I2C; địa chỉ và thanh ghi đọc 5 kênh xem datasheet module' });
+    } else if (cfg.line) {
+      const adcFree = C.adc.filter(g => !used.has(g)).length + reserved.length;
+      if (cfg.line.analog && adcFree < cfg.line.n) { { reserved.forEach(g => used.delete(g)); reserved = []; warnings.push(`Không đủ ${cfg.line.n} chân ADC1 cho dò line analog — chuyển sang đọc digital.`); } cfg = Object.assign({}, cfg, { line: { n: cfg.line.n, analog: false } }); }
       if (cfg.line.analog) {
-        for (let k = 0; k < cfg.line.n; k++) put('Cảm biến dò line', `OUT${k + 1} (analog)`, `line${k}`, 'in', { adc: true, note: k === 0 ? 'ADC1 — dùng được khi bật Wi-Fi' : '' });
+        for (let k = 0; k < cfg.line.n; k++) put('Cảm biến dò line', `OUT${k + 1} (analog)`, `line${k}`, 'in', Object.assign({ adc: true, note: k === 0 ? 'ADC1 — dùng được khi bật Wi-Fi' : '' }, reserved.length ? { gpio: reserved[k] } : {}));
         if (cfg.chip === 'ESP8266') warnings.push('ESP8266 chỉ có 1 ADC — thanh dò line analog cần bộ ADC ngoài (ADS1115) hoặc dùng bản digital.');
       } else {
         for (let k = 0; k < cfg.line.n; k++) put('Cảm biến dò line', `OUT${k + 1}`, `line${k}`, 'in', { noStrap: true, note: k === 0 ? 'Ngõ ra digital (so sánh LM393); cấp module 3.3V để mức logic an toàn' : '' });
@@ -199,7 +252,17 @@
     return { pins, warnings, unused, note: C.avoidNote, chip: cfg.chip };
   }
 
-  const api = { assignPins, cfgFrom, CHIPS };
+  // Dò line analog: thử có/không dành chỗ ADC1 trước motor/encoder; chỉ dùng bản dành chỗ khi nó ít lỗi hơn hẳn
+  // (ít 'Hết chân' và ít ca rơi về digital hơn); hòa thì giữ cách gán cũ để không đổi gán chân thừa.
+  function assignPins(cfg) {
+    const base = assignCore(cfg, false);
+    if (!(cfg.line && cfg.line.analog && !cfg.line.i2c && CHIPS[cfg.chip])) return base;
+    const score = r => r.warnings.reduce((a, w) => a + (/^Hết chân/.test(w) ? 10 : /chuyển sang đọc digital/.test(w) ? 1 : 0), 0);
+    const alt = assignCore(cfg, true);
+    return score(alt) < score(base) ? alt : base;
+  }
+
+  const api = { assignPins, cfgFrom, CHIPS, drvUnsupported };
   if (typeof module !== 'undefined') module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

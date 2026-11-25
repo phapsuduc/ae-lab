@@ -11,8 +11,8 @@ MAX_JUMP = (0.4, 2.5) # gia moi nam ngoai khoang nay so voi gia cu -> khong tu c
 today = datetime.date.today().isoformat()
 locks = {}; last = {}
 
-GAP = 0.2     # giay toi thieu giua 2 lan BAT DAU request cung 1 shop
-PAR = 4       # so link xu ly cung luc tren moi shop
+GAP = 0.1     # giay toi thieu giua 2 lan BAT DAU request cung 1 shop
+PAR = 8       # so link xu ly cung luc tren moi shop
 sems = {}; gaps = {}
 def get(url):
     host = urlparse(url).netloc
@@ -23,9 +23,19 @@ def get(url):
             wait = last.get(host, 0) + GAP - time.time()
             if wait > 0: time.sleep(wait)
             last[host] = time.time()
-        req = urllib.request.Request(url, headers=UA)
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return r.read().decode('utf-8', 'replace')
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(url, headers=UA)
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return r.read().decode('utf-8', 'replace')
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503, 504) and attempt < 3:
+                    time.sleep(2 * (attempt + 1) ** 2)   # 2s, 8s, 18s; shop bao qua tai thi lui lai
+                    continue
+                raise
+            except (urllib.error.URLError, TimeoutError):
+                if attempt < 3: time.sleep(2 * (attempt + 1)); continue
+                raise
 
 def num(s): 
     d = re.sub(r'[^\d]', '', s or ''); return int(d) if d else None

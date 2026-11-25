@@ -72,7 +72,7 @@ export default {
       }
     );
     if (r.status === 429) return json(env, { error: 'busy', message: 'Trợ lý đang hết lượt miễn phí, thử lại sau ít phút.' }, 429);
-    if (!r.ok) return json(env, { error: 'upstream', status: r.status }, 502);
+    if (!r.ok) { const d = (await r.text()).slice(0, 300); return json(env, { error: 'upstream', status: r.status, detail: d }, 502); }
     const data = await r.json();
     const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
     try { return json(env, { result: JSON.parse(text) }); }

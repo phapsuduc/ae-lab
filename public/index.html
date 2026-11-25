@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0f2a5c">
 <title>AE Lab – Chọn linh kiện xe ESP32</title>
 <link rel="icon" href="logo.jpg" type="image/jpeg">
@@ -193,7 +193,9 @@ tr.owned td:not(:first-child){opacity:.5}
   .aipanel{bottom:calc(72px + env(safe-area-inset-bottom))}
 }
 @media(max-width:600px){
-  .aipanel{right:0;left:0;bottom:0;width:auto;height:82vh;height:82dvh;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  .aipanel{right:0;left:0;bottom:0;width:auto;height:82vh;height:82dvh;max-height:calc(var(--vvh,100vh) - 8px);border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  .aipanel.kb{top:var(--vvt,0px);bottom:auto;height:var(--vvh,82dvh);max-height:none;border-radius:0}
+  body.aiopen{overflow:hidden}
 }
 
 /* ---------- Bảng thành thẻ xếp dọc trên điện thoại ---------- */
@@ -579,9 +581,20 @@ function aiOpen(open) {
   $('#aiPanel').hidden = !open; $('#aiBtn').hidden = open; $('#aiBtn').setAttribute('aria-expanded', String(open));
   if (open) {
     if (!$('#aiLog').children.length) aiMsg('a', 'Chào bạn! Mô tả xe bạn muốn làm (loại xe, nặng cỡ nào, chạy nhanh không, ngân sách…) mình điền form giúp. Có kết quả rồi thì hỏi mình về motor, pin, đấu dây hay lỗi xe cũng được.');
-    aiChips(); $('#aiIn').focus();
+    aiChips(); if (!matchMedia('(pointer:coarse)').matches) $('#aiIn').focus();
   } else $('#aiBtn').focus();
+  document.body.classList.toggle('aiopen', open); aiFit();
 }
+// Mobile: khi ban phim mo, khung AI bam theo vung nhin thay (visualViewport) de khong bi day len/khuat
+function aiFit() {
+  const p = $('#aiPanel'), v = window.visualViewport;
+  if (!v || p.hidden) { p.classList.remove('kb'); return; }
+  const kb = window.innerHeight - v.height > 120 && matchMedia('(max-width:600px)').matches;
+  p.classList.toggle('kb', kb);
+  p.style.setProperty('--vvh', v.height + 'px'); p.style.setProperty('--vvt', v.offsetTop + 'px');
+  if (kb) $('#aiLog').scrollTop = $('#aiLog').scrollHeight;
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', aiFit); visualViewport.addEventListener('scroll', aiFit); }
 $('#aiBtn').addEventListener('click', () => aiOpen(true));
 $('#aiClose').addEventListener('click', () => aiOpen(false));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#aiPanel').hidden) aiOpen(false); });

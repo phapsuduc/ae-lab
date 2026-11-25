@@ -117,13 +117,13 @@ button.pri:hover:not(:disabled){background:var(--deep2);filter:brightness(1.08)}
 
 /* ---------- KPI ---------- */
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:rgb(255 255 255/.12);border-radius:14px;overflow:hidden;margin-bottom:16px;box-shadow:var(--shadow)}
-.kpi{background:var(--deep);color:#fff;padding:14px 16px}
-.kpi b{display:block;font-size:clamp(20px,2.6vw,26px);font-weight:700;line-height:1.15;margin-top:2px;font-variant-numeric:tabular-nums;text-wrap:balance}
-.kpi span{font-size:12.5px;color:#c3d3f5;font-weight:500}
+.kpi{background:var(--deep);color:#fff;padding:14px 16px;min-width:0}
+.kpi b{display:block;overflow-wrap:anywhere;font-size:clamp(17px,2.1vw,24px);font-weight:700;line-height:1.15;margin-top:2px;font-variant-numeric:tabular-nums;text-wrap:balance}
+.kpi span{display:block;overflow-wrap:anywhere;font-size:12.5px;color:#c3d3f5;font-weight:500}
 .kpi.total{grid-column:1/-1;background:var(--coral);color:#0b1a38;padding:16px 18px}
 .kpi.total span{color:#3a1208;font-weight:600}
 .kpi.total b{font-size:clamp(28px,5vw,40px);letter-spacing:-.02em}
-@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1180px) and (min-width:1024px),(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---------- Nội dung kết quả ---------- */
 h2{font-size:20px;font-weight:700;margin:26px 0 10px;display:flex;align-items:center;gap:10px}

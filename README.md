@@ -19,7 +19,7 @@ Năm nào CLB cũng lặp lại một chuyện: thành viên mới muốn làm x
 - Xuất project PlatformIO (Arduino cho năm 1–2, ESP-IDF cho năm 3–4) theo đúng danh sách đồ và bảng chân.
 - Ô "Đã có" để trừ món CLB có sẵn, nút gửi danh sách cho team qua Zalo.
 
-Thư viện hiện có khoảng 1.750 linh kiện thu thập từ thegioiic, Hshop, icdayroi, dientutuyetnga, Nshop… (giá ngày 24–25/11/2026).
+Thư viện hiện có khoảng 1.750 linh kiện thu thập từ thegioiic, Hshop, icdayroi, dientutuyetnga, Nshop… (giá ngày 24–25/11/2026). Giá được tự cập nhật mỗi sáng thứ Hai bằng GitHub Actions (`scripts/check_prices.py`, không dùng AI; bỏ qua Shopee nên các dòng Shopee giữ giá cũ). Báo cáo mỗi lần chạy nằm ở `price-report.txt`.
 
 ## Cách tính (tóm tắt)
 
@@ -81,3 +81,8 @@ Thành viên CLB thấy giá sai, link chết, hoặc muốn thêm linh kiện t
 
 ---
 <!-- TODO: tên, năm, liên hệ -->
+
+
+## Web chạy ở đâu
+
+https://ae-lab.aeclb.workers.dev (Cloudflare Workers, tự deploy mỗi lần push lên `main`).

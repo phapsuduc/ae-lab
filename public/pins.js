@@ -121,7 +121,7 @@
         case 'BTS7960':
           put(comp, 'RPWM', `motor${i}_in1`, 'out', { pwm: true, noStrap: true });
           put(comp, 'LPWM', `motor${i}_in2`, 'out', { pwm: true, noStrap: true });
-          pins.push({ comp, pin: 'R_EN + L_EN', role: `motor${i}_en`, gpio: '3V3', dir: '—', note: 'Nối chung lên 3.3V (luôn bật) — tiết kiệm chân' });
+          put(comp, 'R_EN + L_EN', `motor${i}_en`, 'out', { noStrap: true, note: 'Nối chung R_EN và L_EN vào 1 chân này. HIGH = chạy, LOW = ngắt hẳn cầu H (motor thả trôi). KHÔNG nối cứng 3.3V: khi PWM = 0 mà EN còn bật thì 2 MOSFET dưới nối tắt motor → phanh gấp → xung dòng ngược làm hỏng linh kiện' });
           break;
         default: // DRV8833, MX1508, L9110, DRV8871: 2 chân PWM mỗi motor
           put(comp, `${ch}IN1`, `motor${i}_in1`, 'out', { pwm: true, noStrap: true });

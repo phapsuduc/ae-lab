@@ -123,7 +123,8 @@ function selectParts(D, inp) {
   // ---- Cảm biến / phụ kiện
   let pins_ = 0, i2c = false;
   const drvO = drv[0];
-  pins_ += drvO && /PWM.*\+|ENA|\+ PWM/i.test(drvO.ctl || '') ? 3 * nMot : 2 * nMot;
+  const drv3 = drvO && (/PWM.*\+|ENA|\+ PWM/i.test(drvO.ctl || '') || /BTS7960/i.test((drvO.ic || '') + (drvO.n || '')));   // BTS7960: RPWM + LPWM + EN
+  pins_ += drv3 ? 3 * nMot : 2 * nMot;
   if (rc) pins_ += 1;
   const sen = D['Cảm biến'];
   const pick = (re, f) => by(sen.filter(o => re.test(o.kind + ' ' + o.ic + ' ' + o.n) && (!f || f(o))), price);
@@ -143,7 +144,7 @@ function selectParts(D, inp) {
   if (inp.link === 'RF') { add('rf', 'Module RF (×2: xe + tay cầm)', 2, by(D['Truyền thông'].filter(o => /nRF24|NRF24/i.test(o.ic + o.n) && !/UART|E34/i.test(o.n)), price), 'nRF24L01 SPI'); pins_ += 5; }
 
   // ---- ESP
-  F.push(['Số chân GPIO', `Ước tính cần ${pins_} chân (driver ${drvO && /ENA|\+ PWM/i.test(drvO.ctl||'') ? 3 : 2}/motor${rc ? ', servo 1' : ''}${inp.addons.includes('line') ? ', dò line 5' : ''}${inp.addons.includes('obstacle') ? ', tránh vật cản 2' : ''}${inp.addons.includes('encoder') ? ', encoder 2/motor' : ''}${i2c ? ', I2C 2' : ''}${inp.link === 'RF' ? ', nRF24 5' : ''}) + dư 4`]);
+  F.push(['Số chân GPIO', `Ước tính cần ${pins_} chân (driver ${drv3 ? 3 : 2}/motor${rc ? ', servo 1' : ''}${inp.addons.includes('line') ? ', dò line 5' : ''}${inp.addons.includes('obstacle') ? ', tránh vật cản 2' : ''}${inp.addons.includes('encoder') ? ', encoder 2/motor' : ''}${i2c ? ', I2C 2' : ''}${inp.link === 'RF' ? ', nRF24 5' : ''}) + dư 4`]);
   const need = pins_ + 4;
   let esp = D.ESP.filter(o => !/module|WROOM|WROVER/i.test(o.form) || /devkit|mini|board/i.test(o.form));
   esp = esp.filter(o => {

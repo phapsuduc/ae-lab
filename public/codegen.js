@@ -153,7 +153,7 @@ void motorStop();
         mc += `  ${pwmSetup(P + 'PWM')};\n  pinMode(${P}IN1, OUTPUT);\n  pinMode(${P}IN2, OUTPUT);\n`;
       } else {
         mc += `  ${pwmSetup(P + 'IN1')};\n  ${pwmSetup(P + 'IN2')};\n`;
-        if (n.driver === 'BTS7960' && pt.has(`motor${sd}_EN`)) mc += `  pinMode(${P}EN, OUTPUT);\n  digitalWrite(${P}EN, HIGH);   // R_EN + L_EN nối chung, kéo lên mức cao\n`;
+        if (n.driver === 'BTS7960' && pt.has(`motor${sd}_EN`)) mc += `  pinMode(${P}EN, OUTPUT);\n  digitalWrite(${P}EN, LOW);   // R_EN + L_EN nối chung; khởi động ở mức THẤP (motor thả trôi), motorSet() mới bật khi có ga\n`;
       }
     });
     mc += '  motorStop();\n}\n\n';
@@ -166,7 +166,9 @@ void motorStop();
         if (mode === 'dirpwm') {
           mc += `    digitalWrite(${P}IN1, speed > 0);   // chiều quay\n    digitalWrite(${P}IN2, speed < 0);\n    ${pwmOut(P + 'PWM', 'duty')};   // tốc độ\n`;
         } else {
-          mc += `    // ${n.driver}: 1 chân PWM, chân kia = 0 → quay; cả 2 = 0 → thả trôi\n    ${pwmOut(P + 'IN1', 'speed > 0 ? duty : 0')};\n    ${pwmOut(P + 'IN2', 'speed < 0 ? duty : 0')};\n`;
+          const bts = n.driver === 'BTS7960' && pt.has(`motor${ps}_EN`);
+          mc += `    // ${n.driver}: 1 chân PWM, chân kia = 0 → quay; ${bts ? 'dừng thì hạ EN xuống LOW để thả trôi (PWM = 0 mà EN còn HIGH sẽ NỐI TẮT motor = phanh gấp, sinh xung dòng ngược, hỏng linh kiện)' : 'cả 2 = 0 → thả trôi'}\n    ${pwmOut(P + 'IN1', 'speed > 0 ? duty : 0')};\n    ${pwmOut(P + 'IN2', 'speed < 0 ? duty : 0')};\n`;
+          if (bts) mc += `    digitalWrite(${P}EN, speed != 0 ? HIGH : LOW);   // R_EN + L_EN nối chung\n`;
         }
       });
       mc += '  }\n';
@@ -639,7 +641,7 @@ ${rc ? 'static void servo_us(int us) { pwm_set(CH_SERVO, (uint32_t)us * 16383 / 
 // ---------- Motor (${n.driver}) ----------
 static void motor_init(void) {
   pwm_init();
-${pt.has('STBY') ? '  gpio_set_direction(PIN_STBY, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY, 1);\n' : ''}${pt.has('STBY2') ? '  gpio_set_direction(PIN_STBY2, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY2, 1);\n' : ''}${mode === 'dirpwm' ? sides.flatMap(phys).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_IN1, GPIO_MODE_OUTPUT); gpio_set_direction(PIN_MOTOR${sd}_IN2, GPIO_MODE_OUTPUT);\n`).join('') : ''}${n.driver === 'BTS7960' ? sides.filter(sd => pt.has(`motor${sd}_EN`)).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_EN, GPIO_MODE_OUTPUT); gpio_set_level(PIN_MOTOR${sd}_EN, 1);\n`).join('') : ''}}
+${pt.has('STBY') ? '  gpio_set_direction(PIN_STBY, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY, 1);\n' : ''}${pt.has('STBY2') ? '  gpio_set_direction(PIN_STBY2, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY2, 1);\n' : ''}${mode === 'dirpwm' ? sides.flatMap(phys).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_IN1, GPIO_MODE_OUTPUT); gpio_set_direction(PIN_MOTOR${sd}_IN2, GPIO_MODE_OUTPUT);\n`).join('') : ''}${n.driver === 'BTS7960' ? sides.flatMap(phys).filter(sd => pt.has(`motor${sd}_EN`)).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_EN, GPIO_MODE_OUTPUT); gpio_set_level(PIN_MOTOR${sd}_EN, 0);   // EN thấp = thả trôi; motor_set() bật khi có ga\n`).join('') : ''}}
 static void motor_set(int side, int speed) {   // side 0 = trái, 1 = phải; speed -255..255
   if (speed > 255) speed = 255;
   if (speed < -255) speed = -255;
@@ -647,7 +649,8 @@ static void motor_set(int side, int speed) {   // side 0 = trái, 1 = phải; sp
 ${sides.map((sd, i) => phys(sd).map(ps => {
       const k = chOf[ps];
       if (mode === 'dirpwm') return `  if (side == ${i}) { gpio_set_level(PIN_MOTOR${ps}_IN1, speed > 0); gpio_set_level(PIN_MOTOR${ps}_IN2, speed < 0); pwm_set(CH_${k[0]}, d); }`;
-      return `  if (side == ${i}) { pwm_set(CH_${k[0]}, speed > 0 ? d : 0); pwm_set(CH_${k[1]}, speed < 0 ? d : 0); }`;
+      const en = n.driver === 'BTS7960' && pt.has(`motor${ps}_EN`) ? ` gpio_set_level(PIN_MOTOR${ps}_EN, speed != 0);` : '';   // dừng → EN thấp, thả trôi (EN cao + PWM 0 = phanh gấp)
+      return `  if (side == ${i}) { pwm_set(CH_${k[0]}, speed > 0 ? d : 0); pwm_set(CH_${k[1]}, speed < 0 ? d : 0);${en} }`;
     }).join('\n')).join('\n')}
 }
 `;

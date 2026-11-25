@@ -11,15 +11,15 @@
       avoidNote: 'Đã tránh GPIO6–11 (flash), GPIO1/3 (UART0 nạp code); ADC2 không dùng được khi bật Wi-Fi nên analog chỉ gán vào ADC1 (32–39).'
     },
     'ESP32-S3': {
-      pref: [4, 5, 6, 7, 15, 16, 17, 18, 8, 9, 10, 11, 12, 13, 14, 1, 2, 21, 38, 39, 40, 41, 42, 47],
-      strap: [48, 0, 3, 45, 46], inOnly: [], adc: [1, 2, 4, 5, 6, 7, 8, 9, 10],
+      pref: [4, 5, 6, 7, 15, 16, 17, 18, 8, 9, 10, 11, 12, 13, 14, 1, 2, 21, 38, 39, 40, 41, 42, 47, 48],
+      strap: [0, 3, 45, 46], inOnly: [], adc: [1, 2, 4, 5, 6, 7, 8, 9, 10],
       i2c: [8, 9], spi: { sck: 12, miso: 13, mosi: 11 }, uart2: [17, 18], pwmCh: 8,
-      notes: { 48: 'GPIO48 nối LED RGB trên một số DevKit', 0: 'GPIO0 strapping/nút BOOT', 3: 'GPIO3 strapping (JTAG)', 45: 'GPIO45 strapping (điện áp flash)', 46: 'GPIO46 strapping' },
-      avoidNote: 'Đã tránh GPIO19/20 (USB), GPIO26–32 (flash), GPIO33–37 (PSRAM octal trên bản N16R8/N8R8), GPIO43/44 (UART0).'
+      notes: { 0: 'GPIO0 strapping/nút BOOT', 3: 'GPIO3 strapping (JTAG)', 45: 'GPIO45 strapping (điện áp flash)', 46: 'GPIO46 strapping' },
+      avoidNote: 'GPIO48 nối LED RGB trên DevKitC-1 v1.0 (v1.1 là GPIO38). Đã tránh GPIO19/20 (USB), GPIO26–32 (flash), GPIO33–37 (PSRAM octal trên bản N16R8/N8R8), GPIO43/44 (UART0).'
     },
     'ESP32-C3': {
       pref: [0, 1, 3, 4, 5, 6, 7, 10, 20, 21],
-      strap: [8, 9, 2], inOnly: [], adc: [0, 1, 2, 3, 4],
+      strap: [8, 9, 2], inOnly: [], adc: [0, 1, 2, 3, 4], console: [20, 21],
       i2c: [8, 9], spi: { sck: 4, miso: 5, mosi: 6 }, uart2: [20, 21], pwmCh: 6,
       notes: { 8: 'GPIO8 strapping + LED onboard — phải ở mức cao lúc khởi động (I2C có điện trở kéo lên là ổn)', 9: 'GPIO9 strapping/nút BOOT', 2: 'GPIO2 strapping — không kéo xuống lúc khởi động' },
       avoidNote: 'Đã tránh GPIO18/19 (USB), GPIO12–17 (flash). GPIO20/21 là UART0 — SuperMini nạp qua USB nên vẫn dùng được.'
@@ -39,7 +39,12 @@
       avoidNote: 'ESP8266 rất ít chân: chỉ 1 ADC (A0), không có CAN; nên dùng ESP32 nếu cần nhiều cảm biến.'
     }
   };
-  CHIPS['ESP32-S2'] = Object.assign({}, CHIPS['ESP32-S3'], { pwmCh: 8 });
+  CHIPS['ESP32-S2'] = Object.assign({}, CHIPS['ESP32-S3'], {
+    pref: [4, 5, 6, 7, 15, 16, 17, 18, 8, 9, 10, 11, 12, 13, 14, 1, 2, 21, 38, 39, 40, 41, 42, 3],
+    strap: [0, 45, 46], inOnly: [46], pwmCh: 8,
+    notes: { 0: 'GPIO0 strapping/nút BOOT', 45: 'GPIO45 strapping (điện áp VDD_SPI)', 46: 'GPIO46 chỉ-vào, strapping (phải thả nổi/mức thấp lúc nạp code)' },
+    avoidNote: 'Đã tránh GPIO19/20 (USB), GPIO26–32 (flash/PSRAM), GPIO33–37 (octal), GPIO43/44 (UART0). GPIO46 chỉ-vào.'
+  });
 
   function cfgFrom(inp, res, pick) {
     // inp: form; res: kết quả selectParts; pick(slot) -> lựa chọn đang chọn
@@ -67,7 +72,8 @@
   }
 
   function assignPins(cfg) {
-    const C = CHIPS[cfg.chip] || CHIPS['ESP32'];
+    const C = CHIPS[cfg.chip];
+    if (!C) return { pins: [], warnings: [`Chưa có bảng chân cho ${cfg.chip} — chưa gán chân tự động được, hãy chọn ESP32 / S2 / S3 / C3 / C6.`], unused: [], note: '', chip: cfg.chip };
     const pins = [], warnings = [];
     const used = new Set();
     const free = C.pref.concat(C.strap);
@@ -80,9 +86,9 @@
       const pool = [];
       if (dir === 'adc') pool.push(...C.adc);
       else {
-        if (dir === 'in' && C.inOnly.length) pool.push(...C.inOnly);
+        if (dir === 'in' && C.inOnly.length) pool.push(...C.inOnly.filter(p => !(opts.noStrap && C.strap.includes(p))));
         pool.push(...C.pref);
-        if (!opts.noStrap) pool.push(...C.strap);
+        if (!opts.noStrap) pool.push(...C.strap.filter(p => dir === 'in' || !C.inOnly.includes(p)));
       }
       const g = pool.find(p => !used.has(p) && !(opts.noIrq && cfg.chip === 'ESP8266' && p === 16) && !(opts.pwm && cfg.chip === 'ESP8266' && p === 16));
       if (g === undefined) return null;
@@ -188,6 +194,7 @@
     if (pwmUsed > C.pwmCh) warnings.push(`Cần ${pwmUsed} kênh PWM nhưng ${cfg.chip} chỉ có ${C.pwmCh} kênh LEDC — giảm số chân PWM hoặc đổi chip.`);
     pins.filter(p => typeof p.gpio === 'number' && C.strap.includes(p.gpio)).forEach(p => warnings.push(`${p.comp} – ${p.pin} dùng GPIO${p.gpio} (strapping): ${C.notes[p.gpio] || 'kiểm tra mức logic lúc khởi động'}.`));
     if (cfg.octal && cfg.chip === 'ESP32-S3') warnings.push('Bản PSRAM octal (N16R8/N8R8): GPIO33–37 không dùng được — đã loại khỏi danh sách.');
+    pins.filter(p => typeof p.gpio === 'number' && (C.console || []).includes(p.gpio)).forEach(p => warnings.push(`${p.comp} – ${p.pin} dùng GPIO${p.gpio} (UART0): bootloader và log ESP-IDF mặc định in ra đây lúc khởi động → chân bị giật/nhiễu. Ưu tiên đổi chân khác nếu còn; với ESP-IDF đặt CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y.`));
     const unused = free.filter(g => !used.has(g));
     return { pins, warnings, unused, note: C.avoidNote, chip: cfg.chip };
   }

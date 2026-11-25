@@ -580,7 +580,7 @@ ${softStart(A, false)}  motorSet('L', curL);
     files['include/pins.h'] = pinsH(pt, n);
     files['CMakeLists.txt'] = `cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(${n.name.replace(/[^a-zA-Z0-9_-]/g, '_')})\n`;
     files['src/CMakeLists.txt'] = 'idf_component_register(SRCS "main.c" INCLUDE_DIRS "../include")\n';
-    files['sdkconfig.defaults'] = 'CONFIG_ESP_TASK_WDT_TIMEOUT_S=10\nCONFIG_FREERTOS_HZ=1000\n';
+    files['sdkconfig.defaults'] = 'CONFIG_ESP_TASK_WDT_TIMEOUT_S=10\nCONFIG_FREERTOS_HZ=1000\n' + (/C3|C6|S3/.test(n.chip) ? 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y\n' : '');   // log qua USB, không chiếm UART0
 
     // LEDC channel allocation
     const ch = []; // macro chân PWM theo thứ tự kênh LEDC

@@ -160,6 +160,7 @@ function selectParts(D, inp) {
     const c = o.chip;
     if (inp.link === 'WiFi' || inp.link === 'ESP-NOW') { if (/H2/.test(c) || /^Không/.test(o.wifi)) return false; }
     if (inp.link === 'Bluetooth') { if (/S2|8266/.test(c) || /^Không/.test(o.bt)) return false; }
+    if (/H2|C5|8285/.test(c)) return false;   // chưa có bảng chân cho các chip này
     if (inp.addons.includes('can') && /8266/.test(c)) return false;
     return true;
   });

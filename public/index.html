@@ -448,10 +448,10 @@ function render(inp) {
     const o = picked(s);
     if (!o) return `<tr><td data-l="Hạng mục"><b>${esc(s.label)}</b><span class="why">${esc(s.why)}</span></td><td data-l="Chọn" colspan="4"><i>Chưa có trong thư viện</i></td></tr>`;
     const q = o.qty || s.qty;
-    const optHtml = (x, i) => `<option value="${i}"${i === effIdx(s) ? ' selected' : ''}>${esc(x.n.slice(0, 60))} – ${esc(vnd(x.p))}${x.shop ? ' · ' + esc(x.shop) : ''}</option>`;
+    const optHtml = (x, i) => `<option value="${i}"${i === effIdx(s) ? ' selected' : ''}>${esc(x.n.slice(0, 60))} – ${esc(vnd(x.p))}${x.shop ? ' · ' + esc(x.shop) : ''}${x.st === 'old' ? ' · giá cũ' : ''}</option>`;
     const nAll = s.total || s.opts.length;
     const sel = s.opts.length > 1 ? `<select data-k="${esc(s.key)}" aria-label="Đổi ${esc(s.label)}"><optgroup label="Gợi ý tốt nhất">${s.opts.slice(0, 4).map(optHtml).join('')}</optgroup>${s.opts.length > 4 ? `<optgroup label="Phù hợp khác (${s.opts.length - 4})">${s.opts.slice(4).map((x, i) => optHtml(x, i + 4)).join('')}</optgroup>` : ''}</select><span class="why">${nAll} lựa chọn phù hợp${nAll > s.opts.length ? ` · hiện ${s.opts.length} cái tốt nhất, xem thêm trong sheet` : ''}</span>` : '';
-    const tags = [o.kg ? o.kg + ' kg·cm' : '', o.rpm ? o.rpm + ' v/p' : '', o.ich ? o.ich + ' A/kênh' : '', o.ia ? 'xả ' + Math.round(o.ia) + ' A' : '', o.enc ? 'encoder' : '', o.chip || ''].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
+    const tags = [o.kg ? o.kg + ' kg·cm' : '', o.rpm ? o.rpm + ' v/p' : '', o.ich ? o.ich + ' A/kênh' : '', o.ia ? 'xả ' + Math.round(o.ia) + ' A' : '', o.enc ? 'encoder' : '', o.chip || '', o.st === 'old' ? 'giá cũ' : ''].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
     const own = owned.has(s.key);
     return `<tr${own ? ' class="owned"' : ''}>
       <td data-l="Hạng mục"><b>${esc(s.label)}</b><span class="why">${esc(s.why)}</span><label class="own"><input type="checkbox" data-own="${esc(s.key)}"${own ? ' checked' : ''}> Đã có</label></td>
@@ -633,9 +633,9 @@ $('#aiLog').addEventListener('click', e => {
   const n = applyFields(f); run(); aiChips();
   b.disabled = true; b.textContent = `Đã áp dụng ${n} mục — kiểm tra lại form nhé`;
 });
-$('#f').addEventListener('input', run);
-$('#f').addEventListener('change', run);
-document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { setInp(PRESETS[b.dataset.p]); run(); }));
+$('#f').addEventListener('input', e => { if (e.target.id !== 'style') run(); });
+$('#f').addEventListener('change', e => { if (e.target.id !== 'style') run(); });
+document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { owned.clear(); saveOwned(); setInp(PRESETS[b.dataset.p]); run(); }));
 $('#budget').addEventListener('input', e => {
   const el = e.target, pos = el.selectionStart ?? el.value.length;
   const right = el.value.slice(pos).replace(/\D/g, '').length;

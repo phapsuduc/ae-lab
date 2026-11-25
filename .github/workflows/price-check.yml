@@ -4,9 +4,14 @@ on:
     - cron: '0 0 * * 1'   # 07:00 thu Hai (gio VN)
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: price-check
+  cancel-in-progress: false
 jobs:
   prices:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -18,7 +23,13 @@ jobs:
         run: |
           git config user.name "ae-lab-bot"
           git config user.email "ae-lab-bot@users.noreply.github.com"
-          git add public/data.json price-report.txt
-          git diff --cached --quiet || git commit -m "Cap nhat gia tu dong $(date +%F)"
-          git pull --rebase origin main
-          git push
+          for i in 1 2 3; do
+            git add public/data.json price-report.txt
+            git diff --cached --quiet && exit 0
+            git commit -m "Cap nhat gia tu dong $(date +%F)"
+            git push && exit 0
+            # co nguoi push truoc: lay ban moi roi chay lai script (data.json 1 dong, rebase se conflict)
+            git fetch origin main && git reset --hard origin/main
+            python scripts/check_prices.py
+          done
+          exit 1

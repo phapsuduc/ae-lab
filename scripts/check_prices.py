@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Kiem tra gia hang tuan: cap nhat truong p trong public/data.json (khong dung AI, bo qua Shopee)."""
-import json, re, sys, time, datetime, threading, urllib.request, urllib.error
+import os, json, re, sys, time, datetime, threading, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
@@ -27,7 +27,7 @@ def get(url):
             try:
                 req = urllib.request.Request(url, headers=UA)
                 with urllib.request.urlopen(req, timeout=30) as r:
-                    return r.read().decode('utf-8', 'replace')
+                    return r.read(3_000_000).decode('utf-8', 'replace')
             except urllib.error.HTTPError as e:
                 if e.code in (429, 500, 502, 503, 504) and attempt < 3:
                     time.sleep(2 * (attempt + 1) ** 2)   # 2s, 8s, 18s; shop bao qua tai thi lui lai
@@ -84,7 +84,11 @@ def f_ld(u): return jsonld_price(get(u))
 FETCH = {'dientutuyetnga.com': f_tuyetnga, 'icdayroi.com': f_icdayroi, 'thegioiic.com': f_thegioiic,
          'hshop.vn': f_ld, 'nshopvn.com': f_ld}
 
-def host(u): return urlparse(u).netloc.replace('www.', '')
+def host(u):
+    p = urlparse(u)
+    h = (p.hostname or '').lower()
+    if p.scheme != 'https' or p.username or p.port not in (None, 443): return ''
+    return h[4:] if h.startswith('www.') else h
 
 def work(it):
     u = it.get('u', ''); fn = FETCH.get(host(u))
@@ -113,7 +117,7 @@ def main():
             stats[st] += 1
             shopst.setdefault(host(it.get('u','')), {}).setdefault(st, 0); shopst[host(it.get('u',''))][st] += 1
             if st in ('ok', 'out'):
-                old = it['p']
+                old = it.get('p')
                 if old and not (MAX_JUMP[0] <= p / old <= MAX_JUMP[1]):
                     it['st'] = 'chk'; stats['chk'] += 1; log.append(f"CHK {it['id']} {old}->{p} {it['u']}")
                 else:
@@ -125,9 +129,12 @@ def main():
                 it['st'] = 'old'   # Shopee & shop khac: khong tu cap nhat
     with ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(proc, by.values()))
-    json.dump(data, open(DATA, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
-    open('price-report.txt', 'w', encoding='utf-8').write(
-        f'{today}: {stats}\nTheo shop: {shopst}\n' + '\n'.join(log[:400]) + '\n')
+    tmp = DATA + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh, ensure_ascii=False, separators=(',', ':'))
+    os.replace(tmp, DATA)   # ghi nguyên tử, không để data.json hỏng nếu chết giữa chừng
+    with open('price-report.txt', 'w', encoding='utf-8') as fh:
+        fh.write(f'{today}: {stats}\nTheo shop: {shopst}\n' + '\n'.join(log[:400]) + '\n')
     print(stats)
     tot = stats['ok'] + stats['out'] + stats['fail']
     if tot and stats['fail'] / tot > 0.5: sys.exit('Hon 50% loi - kiem tra lai extractor')

@@ -1,12 +1,16 @@
 // Bộ máy chọn linh kiện — dùng chung cho trang web và test bằng node
 function selectParts(D, inp) {
+  // không sửa D gốc; bỏ hàng hết/lỗi, hàng "old" (giá chưa kiểm) bị xếp sau
+  const D0 = D; D = {};
+  Object.keys(D0).forEach(k => { D[k] = Array.isArray(D0[k]) ? D0[k].filter(o => o.st !== 'out') : D0[k]; });
   ["Motor","Driver","Pin","Sạc & BMS","Nguồn","Cảm biến","Truyền thông","Màn hình","ESP"].forEach(k => D[k] = D[k] || []);
+  inp = Object.assign({}, inp, { addons: Array.isArray(inp.addons) ? inp.addons : [] });
   const g = 9.81, CRR = 0.05, ACC = 1.0, SF = 1.5, RPM_MARGIN = 1.3, RPM_TOL = 0.85, ETA = 0.5;
   const W = []; // cảnh báo
   const F = []; // các bước tính (hiển thị trong "Cách tính")
   const rc = inp.type === 'rc';
   const nMot = rc ? 1 : (inp.nMot || (inp.type === 'diff4' ? 4 : 2));
-  const m = +inp.mass, Dm = inp.wheel / 1000, v = +inp.speed, slope = (+inp.slope || 0) / 100;
+  const m = +inp.mass > 0 ? +inp.mass : 1, Dm = (+inp.wheel > 0 ? +inp.wheel : 65) / 1000, v = +inp.speed > 0 ? +inp.speed : 1, slope = (+inp.slope || 0) / 100;
   const th = Math.atan(slope);
   const rpmReq = v / (Math.PI * Dm) * 60;
   const rpmTarget = rpmReq * RPM_MARGIN;
@@ -17,13 +21,13 @@ function selectParts(D, inp) {
   const kgCont = Fcont * (Dm / 2) / nMot * SF / g * 100; // kg·cm liên tục (không gia tốc)
   const Pmot = Ftot * v / nMot;                         // W mỗi motor (cơ)
   F.push(['Tốc độ bánh cần', `n = v / (π·D) × 60 = ${v} / (π × ${Dm}) × 60 = ${rpmReq.toFixed(0)} vòng/phút; nhân dư 1.3 → ${rpmTarget.toFixed(0)} vòng/phút`]);
-  F.push(['Lực kéo tổng', `F = m·g·(Crr·cosθ + sinθ) + m·a = ${m}×9.81×(${CRR}×cosθ + ${slope.toFixed(2)}) + ${m}×${ACC} ≈ ${Ftot.toFixed(2)} N (Crr≈0.05, a≈1 m/s², dốc ${(slope*100).toFixed(0)}%)`]);
+  F.push(['Lực kéo tổng', `F = m·g·(Crr·cosθ + sinθ) + m·a = ${m}×9.81×(${CRR}×cosθ + ${Math.sin(th).toFixed(3)}) + ${m}×${ACC} ≈ ${Ftot.toFixed(2)} N (Crr≈0.05, a≈1 m/s², dốc ${(slope*100).toFixed(0)}%)`]);
   F.push(['Mô-men mỗi motor', `T = F·r / số motor × 1.5 = ${Ftot.toFixed(2)} × ${(Dm/2).toFixed(4)} / ${nMot} × 1.5 = ${Tmot.toFixed(3)} N·m ≈ ${kgReq.toFixed(2)} kg·cm`]);
   F.push(['So với datasheet motor', `Mô-men liên tục cần (lăn + dốc, ×1.5) = ${kgCont.toFixed(2)} kg·cm so với mô-men làm việc (rated) của motor; mô-men đỉnh khi tăng tốc (dư 20%) ${(kgReq / SF * 1.2).toFixed(2)} kg·cm so với 60% mô-men kẹt (stall)`]);
   F.push(['Công suất mỗi motor', `P = F·v / số motor = ${Pmot.toFixed(2)} W (cơ); dòng chạy ước tính I ≈ P / (V·η) với η≈0.5`]);
 
   const by = (a, f) => a.slice().sort((x, y) => f(x) - f(y));
-  const price = o => o.p || 1e9;
+  const price = o => (o.p || 1e9) + (['old', 'fail', 'chk'].includes(o.st) ? 80000 : 0);   // giá chưa kiểm chứng / nghi sai: xếp sau
   const slots = [];
   const add = (key, label, qty, list, why) => { slots.push({ key, label, qty, opts: list.slice(0, 40), total: list.length, why }); };
 
@@ -38,20 +42,21 @@ function selectParts(D, inp) {
   const known = inWin.filter(o => torqueOK(o) === true);
   if (inp.addons.includes('encoder')) { const e = inWin.filter(o => o.enc); if (e.length) inWin = e; else W.push('Không có motor có encoder trong khoảng tốc độ cần — chọn motor thường + gắn encoder rời, hoặc nới tốc độ.'); }
   const vPref = inp.vmotor ? +inp.vmotor : null;
-  if (vPref) { const f = inWin.filter(o => o.v === vPref); if (f.length) inWin = f; }
+  if (vPref) { const f = inWin.filter(o => o.v === vPref); if (f.length) inWin = f; else if (inWin.length) W.push(`Không có motor ${vPref} V phù hợp trong thư viện — đang gợi ý motor ${inWin[0].v || '?'} V.`); }
   // Motor đã xác nhận đủ mô-men luôn đứng trước motor chưa có số (+100 điểm phạt)
   const motScore = o => Math.abs(Math.log(o.rpm / (rpmTarget * 1.5))) * 3 + (torqueOK(o) === true ? (o.kgEst ? 0.3 : 0) : 100) + (o.v == null ? 0.5 : 0) + price(o) / 400000 + (o.v > 12 ? 0.5 : 0);
   inWin = by(inWin, motScore);
   const noKnownMotor = inWin.length > 0 && !inWin.some(o => torqueOK(o) === true);
   if (noKnownMotor) W.unshift(`⚠ QUAN TRỌNG: thư viện chưa có motor nào đã xác nhận đủ mô-men (≥ ${kgCont.toFixed(2)} kg·cm ở ${rpmLo.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút) cho cấu hình này. Các motor đang hiện CHƯA có số mô-men và rất có thể yếu — đừng mua khi chưa xem datasheet. Thử giảm tốc độ, giảm khối lượng hoặc đổi bánh nhỏ hơn.`);
   if (!inWin.length) W.push(`Không tìm thấy motor có tốc độ ${rpmLo.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút trong thư viện — thử đổi đường kính bánh hoặc tốc độ.`);
-  add('motor', rc ? 'Motor kéo' : 'Motor bánh', nMot, inWin, `Cần ≥ ${rpmLo.toFixed(0)} vòng/phút, ≥ ${kgReq.toFixed(2)} kg·cm${noKnownMotor ? ' — ⚠ chưa có motor nào đủ mô-men đã xác nhận' : ''}`);
+  add('motor', rc ? 'Motor kéo' : 'Motor bánh', nMot, inWin, `Cần ≥ ${rpmLo.toFixed(0)} vòng/phút, ≥ ${kgCont.toFixed(2)} kg·cm${noKnownMotor ? ' — ⚠ chưa có motor nào đủ mô-men đã xác nhận' : ''}`);
   const mot = inWin[0];
   if (mot && mot.rpm < rpmTarget) { const vReal = mot.rpm * Math.PI * Dm / 60 * 3.6; W.push(`Motor đề xuất ${mot.rpm} vòng/phút thấp hơn mức mục tiêu ${rpmTarget.toFixed(0)} (đã dư 30%) khoảng ${Math.round((1 - mot.rpm / rpmTarget) * 100)}%. Ở tốc độ định mức xe đạt ~${vReal.toFixed(1)} km/h (bạn muốn ${(v * 3.6).toFixed(1)} km/h); khi có tải tốc độ thực thường thấp hơn nên độ dư ít hơn dự kiến. Cần chạy nhanh hơn thì tăng đường kính bánh.`); }
   const Vm = mot ? (mot.v || 6) : 6;
   const Irun = Math.max(0.3, Pmot / (Vm * ETA));
   const stallGuess = o => !o ? Irun * 4 : (o.istall || (/N20|GA12/i.test(o.n) ? 0.7 : /TT|vàng|giảm tốc 3-6/i.test(o.n) ? 1.5 : /GA25|25GA|370/i.test(o.n) ? 3 : /37|JGB|GB37|ZGA/i.test(o.n) ? 5 : /RS|775|550|5840/i.test(o.n) ? 10 : Irun * 4));
-  const Istall = stallGuess(mot);
+  const Istall = Math.max(stallGuess(mot), Irun * 1.3);
+  if (mot && stallGuess(mot) < Irun) W.push(`⚠ Dòng chạy ước tính ${Irun.toFixed(1)} A vượt cỡ motor đề xuất (kẹt ~${stallGuess(mot)} A): motor quá nhỏ cho tải này — chọn motor lớn hơn hoặc giảm tải/tốc độ.`);
   F.push(['Dòng motor', `I_chạy ≈ ${Pmot.toFixed(2)} / (${Vm} × 0.5) = ${Irun.toFixed(2)} A (tối thiểu 0.3 A); dòng kẹt ${mot && mot.istall ? 'theo thư viện' : 'ước tính theo cỡ motor (N20≈0.7 A, TT≈1.5 A, GA25≈3 A, 37mm≈5 A)'} = ${Istall.toFixed(2)} A`]);
   if (mot && mot.kgEst) W.push('Mô-men motor đề xuất là ước tính = 1/4 mô-men kẹt trong datasheet (nhà sản xuất không ghi mô-men làm việc).');
   if (mot && torqueOK(mot) !== true) W.push('Motor đề xuất chưa có số mô-men trong thư viện ("chưa có mô-men") — kiểm tra datasheet trước khi mua.');
@@ -92,11 +97,14 @@ function selectParts(D, inp) {
   const Iall = nMot * Irun * 2 + (rc ? 1.5 : 0) + 0.5;
   F.push(['Pin', `Số cell nối tiếp S = làm tròn(${Vm} / 3.7) = ${S}S (${(S*3.7).toFixed(1)} V danh định, ${(S*4.2).toFixed(1)} V đầy). Dòng xả cần ≈ 2 × tổng dòng chạy + servo + mạch = ${Iall.toFixed(1)} A`]);
   if (S * 4.2 > Vm * 1.25) W.push(`Pin ${S}S đầy (${(S*4.2).toFixed(1)} V) cao hơn điện áp motor ${Vm} V — giới hạn duty PWM ≤ ${Math.round(Vm / (S*4.2) * 100)}% trong code.`);
-  let packs = D.Pin.filter(o => o.s === S && (o.ia == null || o.ia >= Iall));
-  let cells = D.Pin.filter(o => S > 1 && o.s === 1 && /18650|21700/.test(o.cell + o.n) && o.ia != null && o.ia >= Iall)
+  const iaOf = o => o.ia != null ? o.ia : (o.mah ? o.mah / 1000 : null);   // thiếu datasheet: ước tính bảo thủ 1C
+  let packs = D.Pin.filter(o => o.s === S && (iaOf(o) == null || iaOf(o) >= Iall));
+  let cells = D.Pin.filter(o => S > 1 && o.s === 1 && /18650|21700/.test(o.cell + o.n) && iaOf(o) != null && iaOf(o) >= Iall)
     .map(o => Object.assign({}, o, { qty: S, n: o.n + ` (×${S} cell tự ghép ${S}S)` }));
   let pins = by(packs.concat(cells), o => price(o) * (o.qty || 1) / 100000 + (o.ia == null ? 0.3 : 0) - (o.mah || 0) / 5000);
   add('battery', 'Pin', pins[0] && pins[0].qty ? pins[0].qty : 1, pins, `${S}S, xả ≥ ${Iall.toFixed(1)} A`);
+  if (pins[0] && pins[0].ia == null) W.push(`Pin ${pins[0].n} chưa có dòng xả trong thư viện (ước ~1C) — kiểm tra datasheet trước khi mua (cần ≥ ${Iall.toFixed(1)} A).`);
+  if (S * 3.7 < Vm * 0.85) W.push(`Pin ${S}S (${(S*3.7).toFixed(1)} V danh định) thấp hơn điện áp motor ${Vm} V: motor chạy chậm/yếu hơn số liệu datasheet (~${Math.round(S*3.7/Vm*100)}%). Cân nhắc ${S+1}S.`);
   const lipo = pins[0] && /lipo/i.test(pins[0].chem + pins[0].n);
 
   // ---- BMS / sạc
@@ -106,7 +114,7 @@ function selectParts(D, inp) {
     add('bms', 'Bộ sạc cân bằng (LiPo)', 1, bms, 'Pin LiPo nên sạc bằng sạc cân bằng, không dùng BMS');
   } else {
     bms = D['Sạc & BMS'].filter(o => o.s === S && /bms|bảo vệ|cân bằng/i.test(o.kind + o.n) && (o.a == null || o.a >= Iall));
-    if (S === 1) bms = D['Sạc & BMS'].filter(o => /TP4056|IP2312/i.test(o.ic + o.n));
+    if (S === 1) bms = D['Sạc & BMS'].filter(o => /TP4056|IP2312/i.test(o.ic + o.n) && (o.a == null || o.a >= Iall));
     bms = by(bms, o => price(o) / 100000 + (o.a == null ? 0.3 : 0) + (/cân bằng/i.test(o.n) ? -0.2 : 0));
     add('bms', `Mạch bảo vệ/BMS ${S}S`, 1, bms, `${S}S, ≥ ${Iall.toFixed(1)} A`);
   }
@@ -114,8 +122,9 @@ function selectParts(D, inp) {
   // ---- Buck 5V cho ESP (+servo)
   const Ibuck = 0.6 + (rc ? 1.5 : 0) + 0.3;
   const vinMax = S * 4.2;
-  let bk = D['Nguồn'].filter(o => /buck/i.test(o.kind) && (o.a == null || o.a >= Ibuck * 1.3) && (o.vin_max == null || o.vin_max >= vinMax) && (o.vin_min == null || o.vin_min <= S * 3.3));
-  if (S === 1) bk = D['Nguồn'].filter(o => /boost/i.test(o.kind) && (o.a == null || o.a >= Ibuck * 1.3));
+  const not5 = o => { const mm = /^(\d+(?:\.\d+)?)\s*V/.exec(o.vout || ''); return !!mm && Math.abs(+mm[1] - 5) > 0.3; };   // vout cố định khác 5V
+  let bk = D['Nguồn'].filter(o => /buck/i.test(o.kind) && !not5(o) && (o.a == null || o.a >= Ibuck * 1.3) && (o.vin_max == null || o.vin_max >= vinMax) && (o.vin_min == null || o.vin_min <= S * 3.3));
+  if (S === 1) bk = D['Nguồn'].filter(o => /boost/i.test(o.kind) && !not5(o) && (o.a == null || o.a >= Ibuck * 1.3));
   bk = by(bk, o => price(o) / 100000 + (o.a == null ? 0.3 : 0) + (/5V/.test(o.vout + o.n) ? -0.2 : 0));
   F.push(['Nguồn 5V', `Dòng cần ≈ ESP 0.6 A + ${rc ? 'servo 1.5 A + ' : ''}cảm biến 0.3 A = ${Ibuck.toFixed(1)} A, chọn mạch ≥ 1.3× = ${(Ibuck*1.3).toFixed(1)} A; Vin tối đa ≥ ${vinMax.toFixed(1)} V`]);
   add('buck', S === 1 ? 'Mạch tăng áp 5V' : 'Mạch hạ áp 5V', 1, bk, `≥ ${(Ibuck*1.3).toFixed(1)} A, Vin ${S === 1 ? '3–4.2' : '≤ ' + vinMax.toFixed(1)} V`);
@@ -141,7 +150,7 @@ function selectParts(D, inp) {
   if (inp.addons.includes('power')) { add('power', 'Đo pin/dòng', 1, pick(/INA2|INA3/i), 'INA219/INA226 I2C'); i2c = true; }
   if (inp.addons.includes('can')) { add('can', 'CAN transceiver', 1, by(D['Truyền thông'].filter(o => /CAN/i.test(o.kind) && /TJA105|SN65HVD23/i.test(o.ic + o.n)), price), 'Nối TWAI có sẵn của ESP32'); pins_ += 2; }
   if (i2c) pins_ += 2;
-  if (inp.link === 'RF') { add('rf', 'Module RF (×2: xe + tay cầm)', 2, by(D['Truyền thông'].filter(o => /nRF24|NRF24/i.test(o.ic + o.n) && !/UART|E34/i.test(o.n)), price), 'nRF24L01 SPI'); pins_ += 5; }
+  if (inp.link === 'RF') { add('rf', 'Module RF (×2: xe + tay cầm)', 2, by(D['Truyền thông'].filter(o => /^nRF24/i.test(o.ic || '') && !/UART|E34|adapter|AMS1117/i.test(o.n + (o.ic || ''))), price), 'nRF24L01 SPI'); pins_ += 5; }
 
   // ---- ESP
   F.push(['Số chân GPIO', `Ước tính cần ${pins_} chân (driver ${drv3 ? 3 : 2}/motor${rc ? ', servo 1' : ''}${inp.addons.includes('line') ? ', dò line 5' : ''}${inp.addons.includes('obstacle') ? ', tránh vật cản 2' : ''}${inp.addons.includes('encoder') ? ', encoder 2/motor' : ''}${i2c ? ', I2C 2' : ''}${inp.link === 'RF' ? ', nRF24 5' : ''}) + dư 4`]);
@@ -179,6 +188,7 @@ function selectParts(D, inp) {
   slots.forEach(s => {
     const o = s.opts[0];
     if (!o) { W.push(`Chưa có lựa chọn cho "${s.label}" trong thư viện.`); return; }
+    if (['old', 'fail', 'chk'].includes(o.st)) W.push(`${o.n}: giá/tồn kho chưa được kiểm tra tự động hoặc nghi sai — xác nhận lại trước khi mua.`);
     if (/sụt áp/i.test(o.note + o.gc)) W.push(`${o.n}: L298 sụt áp ~2–3 V, hiệu suất thấp — nên dùng TB6612/DRV8833 nếu dòng cho phép.`);
   });
   slots.forEach(s => s.opts.forEach(o => { if (/^5(\.0)?$/.test(String(o.vcc || '')) && !/OLED|LCD/.test(o.n) && s.key !== 'obstacle') o.warn5v = true; }));

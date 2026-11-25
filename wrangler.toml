@@ -1,6 +1,8 @@
 name = "ae-lab"
 main = "src/worker.js"
 compatibility_date = "2025-01-01"
+workers_dev = true
+preview_urls = false
 
 [assets]
 directory = "./public"
@@ -12,3 +14,4 @@ GEMINI_MODEL = "gemini-3.1-flash-lite"
 DAILY_LIMIT = "40"
 # ALLOWED_ORIGIN: điền sau khi biết địa chỉ web, vd https://ae-lab.<ten>.workers.dev
 # GEMINI_API_KEY: KHÔNG ghi ở đây. Đặt bằng: npx wrangler secret put GEMINI_API_KEY
+ALLOWED_ORIGIN = "https://ae-lab.voduc391992.workers.dev"

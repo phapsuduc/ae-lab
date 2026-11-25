@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 DATA = 'public/data.json'
 UA = {'User-Agent': 'Mozilla/5.0 (compatible; AELabPriceCheck/1.0; club internal)', 'Accept-Language': 'vi,en;q=0.8'}
-DELAY = 1.0           # giay giua 2 request cung 1 shop
+DELAY = 0.5           # giay giua 2 request cung 1 shop
 MAX_JUMP = (0.4, 2.5) # gia moi nam ngoai khoang nay so voi gia cu -> khong tu cap nhat, gan co 'chk'
 today = datetime.date.today().isoformat()
 locks = {}; last = {}
@@ -86,6 +86,7 @@ def main():
     items = [i for g in data for i in g['items']]
     by = {}
     for i in items: by.setdefault(host(i.get('u', '')), []).append(i)
+    shopst = {}
     stats = {'ok': 0, 'out': 0, 'fail': 0, 'skip': 0, 'chg': 0, 'chk': 0}
     log = []
     def run_host(lst):
@@ -94,6 +95,7 @@ def main():
     def proc(lst):
         for it, st, p in run_host(lst):
             stats[st] += 1
+            shopst.setdefault(host(it.get('u','')), {}).setdefault(st, 0); shopst[host(it.get('u',''))][st] += 1
             if st in ('ok', 'out'):
                 old = it['p']
                 if old and not (MAX_JUMP[0] <= p / old <= MAX_JUMP[1]):
@@ -109,7 +111,7 @@ def main():
         list(ex.map(proc, by.values()))
     json.dump(data, open(DATA, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     open('price-report.txt', 'w', encoding='utf-8').write(
-        f'{today}: {stats}\n' + '\n'.join(log[:400]) + '\n')
+        f'{today}: {stats}\nTheo shop: {shopst}\n' + '\n'.join(log[:400]) + '\n')
     print(stats)
     tot = stats['ok'] + stats['out'] + stats['fail']
     if tot and stats['fail'] / tot > 0.5: sys.exit('Hon 50% loi - kiem tra lai extractor')

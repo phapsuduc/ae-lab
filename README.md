@@ -8,7 +8,7 @@ Link: <!-- TODO: dán link Cloudflare sau khi deploy -->
 
 Năm nào CLB cũng lặp lại một chuyện: thành viên mới muốn làm xe điều khiển nhưng không biết chọn motor bao nhiêu vòng/phút, driver chịu được bao nhiêu ampe, pin mấy cell. Hỏi anh chị thì mỗi người nói một kiểu, lên Shopee thì thông số ghi lung tung. Kết quả là mua sai, cháy driver, hoặc xe không leo nổi cái dốc nhỏ.
 
-Ý tưởng ban đầu là của anh Lê Thành Phát (khóa trên): thay vì mỗi lần lại đi mò, làm một cái tool tính sẵn, sau này đứa nào cũng xài được. Mình nhận làm.
+Ý tưởng ban đầu là của anh Phát: thay vì mỗi lần lại đi mò, làm một cái tool tính sẵn, sau này đứa nào cũng xài được. Mình nhận làm.
 
 ## Tool làm được gì
 
@@ -68,7 +68,7 @@ Giá được kiểm tra lại mỗi tuần bằng GitHub Actions.
 
 ## Về việc dùng AI
 
-Mình làm project này cùng Claude (Anthropic). Nói rõ phần nào là của ai cho công bằng:
+Mình làm project này cùng Claude. Nói rõ phần nào là của ai cho công bằng:
 
 - Mình: ý tưởng sản phẩm cùng anh Phát, chọn hướng (tool chọn đồ + sinh code thay vì để AI viết code từng dòng), quyết định cách tính và hệ số, duyệt thư viện linh kiện, test và phát hiện lỗi, <!-- TODO: phần mình tự viết tay, vd module tính pin / firmware đo dòng --> .
 - Claude: viết phần lớn code giao diện và bộ sinh code, thu thập dữ liệu từ các shop theo quy tắc mình đặt ra.

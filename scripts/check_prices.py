@@ -56,8 +56,8 @@ def f_icdayroi(u):
     h = get(u)
     m = re.search(r'class="[^"]*product_price[^"]*"[^>]*>(.*?)</', h, re.S)
     p = num(re.sub(r'<[^>]+>', '', m.group(1))) if m else None
-    if not p: p = jsonld_price(h)[0]
-    return p, not re.search(r'het-hang|Hết hàng|out.?of.?stock', h, re.I)
+    jp, av = jsonld_price(h)
+    return (p or jp), av
 
 def f_thegioiic(u):
     h = get(u).replace('\\', '')

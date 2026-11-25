@@ -1,17 +1,4 @@
-2026-11-25: {'ok': 1553, 'out': 74, 'fail': 2, 'skip': 119, 'chg': 13, 'chk': 0}
-Theo shop: {'shopee.vn': {'skip': 119}, 'thegioiic.com': {'ok': 401, 'out': 2}, 'nshopvn.com': {'out': 3, 'ok': 12}, 'hshop.vn': {'ok': 117, 'fail': 2}, 'dientutuyetnga.com': {'ok': 787, 'out': 69}, 'icdayroi.com': {'ok': 236}}
-GIA BMS-N09 52000->38000
-GIA DSP-N01 93000->99000
+2026-11-25: {'ok': 1553, 'out': 74, 'fail': 2, 'skip': 119, 'chg': 0, 'chk': 0}
+Theo shop: {'shopee.vn': {'skip': 119}, 'dientutuyetnga.com': {'ok': 787, 'out': 69}, 'thegioiic.com': {'ok': 401, 'out': 2}, 'nshopvn.com': {'out': 3, 'ok': 12}, 'hshop.vn': {'ok': 117, 'fail': 2}, 'icdayroi.com': {'ok': 236}}
 LOI MOT-H22 HTTP Error 404: Not Found https://hshop.vn/waveshare-direct-drive-servo-motor-all-in-one-design-hub-motor-supports-lin-bus-communication
 LOI ESP-099 HTTP Error 404: Not Found https://hshop.vn/mach-seeed-studio-xiao-esp32s3
-GIA MOT-T071 None->221160
-GIA MOT-T072 None->152760
-GIA MOT-T073 None->152760
-GIA MOT-T074 None->152760
-GIA DRV-016 35000->39000
-GIA DRV-017 38000->45000
-GIA PWR-212 35000->40000
-GIA BMS-114 9000->12000
-GIA BMS-115 9000->12000
-GIA PIN-047 190000->200000
-GIA PIN-072 80000->85000

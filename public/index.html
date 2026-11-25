@@ -378,7 +378,30 @@ function run() {
   Object.keys(choice).forEach(k => delete choice[k]);
   render(inp);
 }
-function picked(s) { return s.opts[choice[s.key] || 0] || s.opts[0]; }
+const autoPick = {};  // phuong an tu chon de vua ngan sach (khong ghi de lua chon tay cua nguoi dung)
+function effIdx(s) { return choice[s.key] !== undefined ? choice[s.key] : (autoPick[s.key] || 0); }
+function picked(s) { return s.opts[effIdx(s)] || s.opts[0]; }
+// Co ngan sach: tu doi sang phuong an re hon (trong 4 goi y tot nhat) o dong tiet kiem duoc nhieu nhat cho den khi vua
+function fitBudget(r, budget) {
+  Object.keys(autoPick).forEach(k => delete autoPick[k]);
+  const val = (o, s) => ((o && o.p) || 0) * ((o && o.qty) || s.qty);
+  const sum = () => r.slots.reduce((t, s) => owned.has(s.key) ? t : t + val(picked(s), s), 0);
+  let total = sum(), min = total;
+  if (!budget) return { total, min, fitted: false };
+  r.slots.forEach(s => { if (!owned.has(s.key) && choice[s.key] === undefined) { const c = s.opts.slice(0, 4).filter(o => o.p).map(o => val(o, s)); if (c.length) min -= val(picked(s), s) - Math.min(...c); } });
+  let fitted = false;
+  while (total > budget) {
+    let best = null;
+    r.slots.forEach(s => {
+      if (owned.has(s.key) || choice[s.key] !== undefined) return;
+      const cur = val(picked(s), s);
+      s.opts.slice(0, 4).forEach((o, i) => { const sv = cur - val(o, s); if (o.p && sv > 0 && (!best || sv > best.sv)) best = { s, i, sv }; });
+    });
+    if (!best) break;
+    autoPick[best.s.key] = best.i; fitted = true; total = sum();
+  }
+  return { total, min, fitted };
+}
 const TYPE_N = { diff2: '2 bánh vi sai', diff4: '4 bánh vi sai', rc: 'RC servo lái' };
 function cfgLink() {
   const st = { f: readForm(), o: [...owned], ch: { ...choice } };
@@ -417,6 +440,7 @@ function render(inp) {
   const runMin = bat && bat.mah ? bat.mah / 1000 * 0.8 / Iavg * 60 : null;
   const runTxt = runMin == null ? '—' : runMin >= 120 ? '≥ 2 giờ' : '≈ ' + Math.round(runMin) + ' phút';
   const runF = runMin == null ? ['Thời gian chạy', 'Pin đang chọn chưa có dung lượng (mAh) trong thư viện nên chưa tính được.'] : ['Thời gian chạy', `t = dung lượng × 80% / dòng trung bình = ${bat.mah} mAh × 0.8 / (${c.nMot} × ${c.Irun.toFixed(2)} A motor${inp.type === 'rc' ? ' + 0.3 A servo' : ''} + 0.3 A ESP, cảm biến) = ${(bat.mah / 1000 * 0.8).toFixed(2)} Ah / ${Iavg.toFixed(2)} A ≈ ${Math.round(runMin)} phút. Đây là chạy liên tục ở tốc độ đặt; chạy – dừng xen kẽ thì được lâu hơn, leo dốc hoặc kẹt bánh thì nhanh hết hơn.`];
+  const fit = fitBudget(r, inp.budget);
   let total = 0, ownedSum = 0;
   r.slots.forEach(s => { const o = picked(s); if (!o || !o.p) return; const v = o.p * (o.qty || s.qty); if (owned.has(s.key)) ownedSum += v; else total += v; });
   $('#barT').textContent = vnd(total);
@@ -424,7 +448,7 @@ function render(inp) {
     const o = picked(s);
     if (!o) return `<tr><td data-l="Hạng mục"><b>${esc(s.label)}</b><span class="why">${esc(s.why)}</span></td><td data-l="Chọn" colspan="4"><i>Chưa có trong thư viện</i></td></tr>`;
     const q = o.qty || s.qty;
-    const optHtml = (x, i) => `<option value="${i}"${i === (choice[s.key] || 0) ? ' selected' : ''}>${esc(x.n.slice(0, 60))} – ${esc(vnd(x.p))}${x.shop ? ' · ' + esc(x.shop) : ''}</option>`;
+    const optHtml = (x, i) => `<option value="${i}"${i === effIdx(s) ? ' selected' : ''}>${esc(x.n.slice(0, 60))} – ${esc(vnd(x.p))}${x.shop ? ' · ' + esc(x.shop) : ''}</option>`;
     const nAll = s.total || s.opts.length;
     const sel = s.opts.length > 1 ? `<select data-k="${esc(s.key)}" aria-label="Đổi ${esc(s.label)}"><optgroup label="Gợi ý tốt nhất">${s.opts.slice(0, 4).map(optHtml).join('')}</optgroup>${s.opts.length > 4 ? `<optgroup label="Phù hợp khác (${s.opts.length - 4})">${s.opts.slice(4).map((x, i) => optHtml(x, i + 4)).join('')}</optgroup>` : ''}</select><span class="why">${nAll} lựa chọn phù hợp${nAll > s.opts.length ? ` · hiện ${s.opts.length} cái tốt nhất, xem thêm trong sheet` : ''}</span>` : '';
     const tags = [o.kg ? o.kg + ' kg·cm' : '', o.rpm ? o.rpm + ' v/p' : '', o.ich ? o.ich + ' A/kênh' : '', o.ia ? 'xả ' + Math.round(o.ia) + ' A' : '', o.enc ? 'encoder' : '', o.chip || ''].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
@@ -442,7 +466,9 @@ function render(inp) {
   if (typeof window.onCodegen === 'function') window.onCodegen(window.APP_STATE);
   const pinRows = pm.pins.map(p => `<tr><td data-l="Linh kiện">${esc(p.comp)}</td><td data-l="Chân">${esc(p.pin)}</td><td data-l="GPIO" class="gp">${typeof p.gpio === 'number' ? 'GPIO' + p.gpio : esc(p.gpio)}</td><td data-l="Ghi chú">${esc(p.note)}</td></tr>`).join('');
   const warns = r.warnings.slice();
-  if (inp.budget && total > inp.budget && !warns.some(w => /ngân sách/.test(w))) warns.push(`Tổng ${vnd(total)} vượt ngân sách ${vnd(inp.budget)}.`);
+  for (let i = warns.length - 1; i >= 0; i--) if (/vượt ngân sách/.test(warns[i])) warns.splice(i, 1);
+  if (inp.budget && fit.fitted && total <= inp.budget) warns.push(`Đã tự chọn phương án rẻ hơn để vừa ngân sách ${vnd(inp.budget)} (bạn vẫn đổi được từng dòng). Kiểm tra lại mô-men/dòng nếu đổi motor, driver hay pin.`);
+  if (inp.budget && total > inp.budget) warns.push(`Không vừa ngân sách ${vnd(inp.budget)}: với các phương án phù hợp trong thư viện, rẻ nhất khoảng ${vnd(Math.max(fit.min, 0))}. Thử giảm khối lượng/tốc độ/dốc, bỏ cảm biến, hoặc tick "Đã có" cho món CLB có sẵn.`);
   $('#out').innerHTML = `
     <div class="kpis">
       <div class="kpi total"><span>Tổng cần mua${ownedSum ? ' · đã có ' + vnd(ownedSum) : ''}</span><b>${vnd(total)}</b></div>

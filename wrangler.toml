@@ -4,6 +4,10 @@ compatibility_date = "2025-01-01"
 workers_dev = true
 preview_urls = false
 
+# Gemini API chan IP o mot so vung (gan VN); chay Worker o My de goi Gemini duoc
+[placement]
+region = "aws:us-east-1"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

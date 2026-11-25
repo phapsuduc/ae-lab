@@ -145,8 +145,6 @@ void motorStop();
     const pwmSetup = pin => is8266 ? `pinMode(${pin}, OUTPUT)` : `ledcAttach(${pin}, PWM_FREQ, PWM_BITS)`;
     mc += 'void motorInit() {\n';
     if (is8266) mc += '  analogWriteRange(255);\n  analogWriteFreq(PWM_FREQ > 40000 ? 40000 : PWM_FREQ);\n';
-    if (pt.has('STBY')) mc += '  pinMode(PIN_STBY, OUTPUT);\n  digitalWrite(PIN_STBY, HIGH);   // TB6612: STBY phải ở mức cao thì motor mới chạy\n';
-    if (pt.has('STBY2')) mc += '  pinMode(PIN_STBY2, OUTPUT);\n  digitalWrite(PIN_STBY2, HIGH);  // driver TB6612 thứ 2\n';
     sides.flatMap(phys).forEach(sd => {
       const P = `PIN_MOTOR${sd}_`;
       if (mode === 'dirpwm') {
@@ -156,7 +154,10 @@ void motorStop();
         if (n.driver === 'BTS7960' && pt.has(`motor${sd}_EN`)) mc += `  pinMode(${P}EN, OUTPUT);\n  digitalWrite(${P}EN, LOW);   // R_EN + L_EN nối chung; khởi động ở mức THẤP (motor thả trôi), motorSet() mới bật khi có ga\n`;
       }
     });
-    mc += '  motorStop();\n}\n\n';
+    mc += '  motorStop();   // đưa mọi chân IN/PWM về mức thấp TRƯỚC khi bật driver\n';
+    if (pt.has('STBY')) mc += '  pinMode(PIN_STBY, OUTPUT);\n  digitalWrite(PIN_STBY, HIGH);   // TB6612: STBY phải ở mức cao thì motor mới chạy\n';
+    if (pt.has('STBY2')) mc += '  pinMode(PIN_STBY2, OUTPUT);\n  digitalWrite(PIN_STBY2, HIGH);  // driver TB6612 thứ 2\n';
+    mc += '}\n\n';
     mc += 'void motorSet(char side, int speed) {\n  speed = constrain(speed, -255, 255);\n  int duty = map(abs(speed), 0, 255, 0, MAX_PWM);\n';
     sides.forEach((sd, i) => {
       mc += `  ${i ? 'else ' : ''}if (side == '${sd}') {\n`;
@@ -164,7 +165,7 @@ void motorStop();
         const P = `PIN_MOTOR${ps}_`;
         if (j) mc += `    // motor phụ bên ${sd === 'L' ? 'trái' : 'phải'} (4 bánh) — cùng lệnh\n`;
         if (mode === 'dirpwm') {
-          mc += `    digitalWrite(${P}IN1, speed > 0);   // chiều quay\n    digitalWrite(${P}IN2, speed < 0);\n    ${pwmOut(P + 'PWM', 'duty')};   // tốc độ\n`;
+          mc += `    // hạ chân đang cao xuống trước rồi mới nâng chân mới: không bao giờ có IN1 = IN2 = HIGH (phanh gấp)\n    if (duty == 0 || speed == 0) { digitalWrite(${P}IN1, LOW); digitalWrite(${P}IN2, LOW); }   // dừng = thả trôi\n    else if (speed > 0) { digitalWrite(${P}IN2, LOW); digitalWrite(${P}IN1, HIGH); }\n    else { digitalWrite(${P}IN1, LOW); digitalWrite(${P}IN2, HIGH); }\n    ${pwmOut(P + 'PWM', 'duty')};   // tốc độ\n`;
         } else {
           const bts = n.driver === 'BTS7960' && pt.has(`motor${ps}_EN`);
           mc += `    // ${n.driver}: 1 chân PWM, chân kia = 0 → quay; ${bts ? 'dừng thì hạ EN xuống LOW để thả trôi (PWM = 0 mà EN còn HIGH sẽ NỐI TẮT motor = phanh gấp, sinh xung dòng ngược, hỏng linh kiện)' : 'cả 2 = 0 → thả trôi'}\n    ${pwmOut(P + 'IN1', 'speed > 0 ? duty : 0')};\n    ${pwmOut(P + 'IN2', 'speed < 0 ? duty : 0')};\n`;
@@ -175,6 +176,10 @@ void motorStop();
     });
     mc += '}\n\nvoid motorStop() {\n' + sides.map(sd => `  motorSet('${sd}', 0);\n`).join('') + '}\n';
     if (n.driver === 'L298N') warn.push('L298N sụt áp ~2V — motor sẽ yếu hơn so với TB6612/DRV8833.');
+    if (n.driver === 'L298N') warn.push('L298N: TRƯỚC KHI cấp nguồn phải THÁO jumper ENA/ENB (để jumper thì GPIO bị nối thẳng 5V và dừng xe thành phanh); thêm điện trở 10k kéo ENA/ENB xuống GND; nguồn Vs > 12V thì tháo jumper 5V-EN của module; motor chỉ nhận khoảng Vpin − 2V.');
+    if (n.driver === 'DRV8871') warn.push('DRV8871: không tháo/đổi điện trở ILIM trên module — nó đặt ngưỡng giới hạn dòng.');
+    if (n.driver === 'DRV8833') warn.push('DRV8833: nối chân nSLEEP (EEP) lên 3.3V, nếu để hở motor có thể không chạy.');
+    if (['TB6612','L298N','DRV8833','DRV8871','MX1508','L9110','BTS7960'].includes(n.driver)) warn.push('Thêm điện trở kéo xuống 10k–100k cho các chân PWM/IN/STBY/EN: lúc ESP32 khởi động hay reset các chân này thả nổi, motor có thể giật.');
     files['src/motor.h'] = mh; files['src/motor.cpp'] = mc;
 
     // link
@@ -248,7 +253,7 @@ static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta name=
 <script>let x=0,y=0,p=document.getElementById('p'),k=document.getElementById('k');
 function mv(e){let r=p.getBoundingClientRect(),t=e.touches?e.touches[0]:e;let dx=(t.clientX-r.left)/r.width*2-1,dy=(t.clientY-r.top)/r.height*2-1;dx=Math.max(-1,Math.min(1,dx));dy=Math.max(-1,Math.min(1,dy));x=Math.round(dx*127);y=Math.round(-dy*127);k.style.left=(35+dx*35)+'%';k.style.top=(35+dy*35)+'%';e.preventDefault()}
 function up(){x=0;y=0;k.style.left='35%';k.style.top='35%'}
-p.addEventListener('touchmove',mv);p.addEventListener('touchstart',mv);p.addEventListener('touchend',up);p.addEventListener('mousemove',e=>{if(e.buttons)mv(e)});p.addEventListener('mouseup',up);
+p.addEventListener('touchmove',mv);p.addEventListener('touchstart',mv);p.addEventListener('touchend',up);p.addEventListener('touchcancel',up);p.addEventListener('mousemove',e=>{if(e.buttons)mv(e)});p.addEventListener('mouseup',up);
 setInterval(()=>{document.getElementById('s').textContent=x+','+y;fetch('/cmd?x='+x+'&y='+y).catch(()=>{})},80);</script></body></html>)HTML";
 void linkInit() {
   WiFi.mode(WIFI_AP);
@@ -494,9 +499,9 @@ ${is8266 ? '  analogWriteFreq(50); analogWrite(PIN_SERVO, (long)us * 255 / 20000
       if (!pt.has('servo')) warn.push('Xe RC nhưng chưa có chân servo trong sơ đồ chân.');
     }
     m += `void setup() {
+  motorInit();   // đưa chân motor về mức an toàn ngay đầu setup()
   Serial.begin(115200);
   delay(300);
-  motorInit();
 ${rc && !is8266 ? '  ledcAttach(PIN_SERVO, 50, 14);\n  servoWriteUs(SERVO_CENTER_US);\n' : ''}  sensorsInit();
   linkInit();
   Serial.println("Xe san sang");
@@ -641,14 +646,14 @@ ${rc ? 'static void servo_us(int us) { pwm_set(CH_SERVO, (uint32_t)us * 16383 / 
 // ---------- Motor (${n.driver}) ----------
 static void motor_init(void) {
   pwm_init();
-${pt.has('STBY') ? '  gpio_set_direction(PIN_STBY, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY, 1);\n' : ''}${pt.has('STBY2') ? '  gpio_set_direction(PIN_STBY2, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY2, 1);\n' : ''}${mode === 'dirpwm' ? sides.flatMap(phys).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_IN1, GPIO_MODE_OUTPUT); gpio_set_direction(PIN_MOTOR${sd}_IN2, GPIO_MODE_OUTPUT);\n`).join('') : ''}${n.driver === 'BTS7960' ? sides.flatMap(phys).filter(sd => pt.has(`motor${sd}_EN`)).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_EN, GPIO_MODE_OUTPUT); gpio_set_level(PIN_MOTOR${sd}_EN, 0);   // EN thấp = thả trôi; motor_set() bật khi có ga\n`).join('') : ''}}
+${mode === 'dirpwm' ? sides.flatMap(phys).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_IN1, GPIO_MODE_OUTPUT); gpio_set_direction(PIN_MOTOR${sd}_IN2, GPIO_MODE_OUTPUT);\n`).join('') : ''}${n.driver === 'BTS7960' ? sides.flatMap(phys).filter(sd => pt.has(`motor${sd}_EN`)).map(sd => `  gpio_set_direction(PIN_MOTOR${sd}_EN, GPIO_MODE_OUTPUT); gpio_set_level(PIN_MOTOR${sd}_EN, 0);   // EN thấp = thả trôi; motor_set() bật khi có ga\n`).join('') : ''}${mode === 'dirpwm' ? sides.flatMap(phys).map(sd => `  gpio_set_level(PIN_MOTOR${sd}_IN1, 0); gpio_set_level(PIN_MOTOR${sd}_IN2, 0);\n`).join('') : ''}${pt.has('STBY') ? '  gpio_set_direction(PIN_STBY, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY, 1);   // bật driver SAU khi IN đã ở mức thấp\n' : ''}${pt.has('STBY2') ? '  gpio_set_direction(PIN_STBY2, GPIO_MODE_OUTPUT); gpio_set_level(PIN_STBY2, 1);\n' : ''}}
 static void motor_set(int side, int speed) {   // side 0 = trái, 1 = phải; speed -255..255
   if (speed > 255) speed = 255;
   if (speed < -255) speed = -255;
   uint32_t d = (uint32_t)abs(speed) * MAX_PWM / 255;
 ${sides.map((sd, i) => phys(sd).map(ps => {
       const k = chOf[ps];
-      if (mode === 'dirpwm') return `  if (side == ${i}) { gpio_set_level(PIN_MOTOR${ps}_IN1, speed > 0); gpio_set_level(PIN_MOTOR${ps}_IN2, speed < 0); pwm_set(CH_${k[0]}, d); }`;
+      if (mode === 'dirpwm') return `  if (side == ${i}) {\n    if (d == 0 || speed == 0) { gpio_set_level(PIN_MOTOR${ps}_IN1, 0); gpio_set_level(PIN_MOTOR${ps}_IN2, 0); }   // dừng = thả trôi\n    else if (speed > 0) { gpio_set_level(PIN_MOTOR${ps}_IN2, 0); gpio_set_level(PIN_MOTOR${ps}_IN1, 1); }   // hạ chân cũ trước, không bao giờ IN1 = IN2 = 1\n    else { gpio_set_level(PIN_MOTOR${ps}_IN1, 0); gpio_set_level(PIN_MOTOR${ps}_IN2, 1); }\n    pwm_set(CH_${k[0]}, d);\n  }`;
       const en = n.driver === 'BTS7960' && pt.has(`motor${ps}_EN`) ? ` gpio_set_level(PIN_MOTOR${ps}_EN, speed != 0);` : '';   // dừng → EN thấp, thả trôi (EN cao + PWM 0 = phanh gấp)
       return `  if (side == ${i}) { pwm_set(CH_${k[0]}, speed > 0 ? d : 0); pwm_set(CH_${k[1]}, speed < 0 ? d : 0);${en} }`;
     }).join('\n')).join('\n')}
@@ -685,7 +690,7 @@ static void link_init(void) {
 static const char PAGE[] = "<!doctype html><meta name=viewport content='width=device-width'><body style='background:#111;color:#eee;text-align:center'>"
   "<h3>XE ESP32</h3><input id=x type=range min=-127 max=127 value=0 style='width:80%'><br>re<br><input id=y type=range min=-127 max=127 value=0 style='width:80%'><br>ga"
   "<script>setInterval(()=>fetch('/cmd?x='+x.value+'&y='+y.value),80);"
-  "for(const e of [x,y])e.onpointerup=()=>e.value=0</script>";
+  "for(const e of [x,y])e.onpointerup=e.onpointercancel=()=>e.value=0</script>";
 static int clamp127(int v) { return v > 127 ? 127 : (v < -127 ? -127 : v); }
 static esp_err_t h_root(httpd_req_t *r) { return httpd_resp_send(r, PAGE, HTTPD_RESP_USE_STRLEN); }
 static esp_err_t h_cmd(httpd_req_t *r) {

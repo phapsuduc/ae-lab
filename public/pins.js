@@ -4,7 +4,7 @@
   // inOnly: chỉ vào; adc: chân ADC dùng được khi bật Wi-Fi; i2c/spi/uart mặc định của Arduino core.
   const CHIPS = {
     'ESP32': {
-      pref: [13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 4],
+      pref: [13, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 4, 14],   // GPIO14 xuất PWM ngắn lúc boot → để cuối
       strap: [5, 15, 2, 0, 12], inOnly: [34, 35, 36, 39], adc: [32, 33, 34, 35, 36, 39],
       i2c: [21, 22], spi: { sck: 18, miso: 19, mosi: 23 }, uart2: [16, 17], pwmCh: 16,
       notes: { 12: 'GPIO12 là strapping (điện áp flash) — không kéo lên lúc khởi động', 0: 'GPIO0 strapping/nút BOOT', 2: 'GPIO2 strapping, nối LED onboard', 15: 'GPIO15 strapping (log khởi động)', 5: 'GPIO5 strapping (thường ổn khi dùng làm CS)' },
@@ -111,10 +111,10 @@
           put(comp, `PWM${ch}`, `motor${i}_pwm`, 'out', { pwm: true, noStrap: true });
           put(comp, `${ch}IN1`, `motor${i}_in1`, 'out', { noStrap: true });
           put(comp, `${ch}IN2`, `motor${i}_in2`, 'out', { noStrap: true });
-          if (i % 2 === 1 || i === M - 1) put(`Driver TB6612${Math.ceil(M / 2) > 1 ? ' #' + board : ''}`, 'STBY', `stby${board}`, 'out', { note: 'Kéo lên HIGH để bật driver (có thể nối thẳng 3.3V nếu thiếu chân)' });
+          if (i % 2 === 1 || i === M - 1) put(`Driver TB6612${Math.ceil(M / 2) > 1 ? ' #' + board : ''}`, 'STBY', `stby${board}`, 'out', { noStrap: true, note: 'HIGH = chạy, LOW = ngắt cầu H (thả trôi). Nên dùng GPIO + điện trở kéo xuống 100k; chỉ nối cứng 3.3V khi hết chân (mất khả năng ngắt cứng)' });
           break;
         case 'L298N':
-          put(comp, i % 2 ? 'ENB' : 'ENA', `motor${i}_pwm`, 'out', { pwm: true, noStrap: true, note: 'Tháo jumper EN để điều tốc bằng PWM' });
+          put(comp, i % 2 ? 'ENB' : 'ENA', `motor${i}_pwm`, 'out', { pwm: true, noStrap: true, note: 'BẮT BUỘC tháo jumper ENA/ENB (để jumper thì chân GPIO bị nối thẳng 5V, PWM vô tác dụng, dừng thành phanh). Nên thêm điện trở 10k từ ENA/ENB xuống GND để motor không giật lúc ESP khởi động' });
           put(comp, i % 2 ? 'IN3' : 'IN1', `motor${i}_in1`, 'out', { noStrap: true });
           put(comp, i % 2 ? 'IN4' : 'IN2', `motor${i}_in2`, 'out', { noStrap: true });
           break;

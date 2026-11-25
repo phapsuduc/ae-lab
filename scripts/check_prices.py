@@ -11,18 +11,21 @@ MAX_JUMP = (0.4, 2.5) # gia moi nam ngoai khoang nay so voi gia cu -> khong tu c
 today = datetime.date.today().isoformat()
 locks = {}; last = {}
 
+GAP = 0.2     # giay toi thieu giua 2 lan BAT DAU request cung 1 shop
+PAR = 4       # so link xu ly cung luc tren moi shop
+sems = {}; gaps = {}
 def get(url):
     host = urlparse(url).netloc
-    lk = locks.setdefault(host, threading.Lock())
-    with lk:
-        wait = last.get(host, 0) + DELAY - time.time()
-        if wait > 0: time.sleep(wait)
-        try:
-            req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return r.read().decode('utf-8', 'replace')
-        finally:
+    sem = sems.setdefault(host, threading.Semaphore(PAR))
+    gl = gaps.setdefault(host, threading.Lock())
+    with sem:
+        with gl:
+            wait = last.get(host, 0) + GAP - time.time()
+            if wait > 0: time.sleep(wait)
             last[host] = time.time()
+        req = urllib.request.Request(url, headers=UA)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.read().decode('utf-8', 'replace')
 
 def num(s): 
     d = re.sub(r'[^\d]', '', s or ''); return int(d) if d else None
@@ -92,8 +95,11 @@ def main():
     def run_host(lst):
         for it in lst:
             yield work(it)
+    mu = threading.Lock()
     def proc(lst):
-        for it, st, p in run_host(lst):
+        with ThreadPoolExecutor(max_workers=PAR) as hx:
+          for it, st, p in hx.map(work, lst):
+           with mu:
             stats[st] += 1
             shopst.setdefault(host(it.get('u','')), {}).setdefault(st, 0); shopst[host(it.get('u',''))][st] += 1
             if st in ('ok', 'out'):

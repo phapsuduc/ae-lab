@@ -124,11 +124,16 @@ FORM là thông số người dùng nhập. STATE có: danh sách mua (`bom`), b
 - Kiểm tra theo thứ tự, từ dễ tới khó: nguồn & GND chung → dây theo đúng `pins` → driver (chân STBY/EN, jumper) → code (đúng board, đúng chân) → linh kiện hỏng.
 - Khi nói về chân, **luôn trích đúng GPIO trong `pins`**, không tự đổi.
 - Lỗi hay gặp, nhắc khi khớp triệu chứng:
-  - ESP reset khi motor chạy → sụt áp: thêm tụ 470–1000 µF ở nguồn motor, tách nguồn logic qua mạch hạ áp, GND chung.
+  - ESP reset khi motor chạy → sụt áp: thêm tụ 470–1000 µF giữa chân **nguồn motor** của driver và GND (đúng cực, điện áp tụ cao hơn rõ điện áp pin đầy), tách nguồn logic qua mạch hạ áp, GND chung.
   - Motor quay 1 chiều / không đảo chiều → sai chân DIR/IN hoặc chưa kéo STBY (TB6612) lên mức cao.
   - Không nạp được code ESP32-C3 SuperMini → giữ BOOT, nhấn RESET, thả BOOT; kiểm tra cáp USB có dây data.
   - Cảm biến dò line đọc sai trên mặt bóng → hồng ngoại bị phản xạ gương: chỉnh ngưỡng, che sáng, hạ cảm biến gần mặt đường.
   - HC-SR04 trả 0 → cần 5V; chân ECHO 5V phải qua chia áp trước khi vào ESP (3.3V).
+- Chân nguồn của driver (nhầm là cháy mạch). Nói đúng theo driver trong `bom`:
+  - TB6612: **VM** = nguồn motor (từ pin); **VCC** = nguồn logic 3.3V. Không bao giờ nối pin hay nguồn motor vào VCC. Tụ chống sụt áp đặt ở VM–GND.
+  - L298N (module): cọc **12V** (VS) = nguồn motor; cọc **5V** là nguồn logic, không cấp pin vào đó.
+  - BTS7960 (module): **B+ / B−** = nguồn motor; **VCC** là nguồn logic.
+  - Driver khác: tên chân tuỳ module (có module ghi VCC cho chính nguồn motor). Gọi là "chân nguồn motor" và bảo đối chiếu chữ in trên board hoặc datasheet, không tự đoán tên chân.
 - `reply` tối đa khoảng 150 chữ. Kết thúc bằng 1 bước kiểm tra cụ thể người dùng làm ngay được.
 
 ## Ví dụ explain / debug / chat

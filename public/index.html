@@ -307,6 +307,7 @@ tr.owned td:not(:first-child){opacity:.5}
   </fieldset>
   <fieldset class="step3" id="step3"><legend>Bước 3 – Sinh code</legend>
     <label>Kiểu code<select id="style" disabled><option value="arduino">Arduino framework (năm 1–2)</option><option value="espidf">ESP-IDF (năm 3–4)</option></select></label>
+    <label>Chip tay cầm (chỉ dùng khi chọn ESP-NOW)<select id="padchip"><option value="">Giống chip xe</option><option>ESP32</option><option>ESP32-S2</option><option>ESP32-S3</option><option>ESP32-C3</option><option>ESP32-C6</option></select></label>
     <button type="button" class="pri" id="dl" disabled>Tải project PlatformIO (.zip)</button>
     <p class="note" id="s3note" style="margin:0">Phần sinh code đang được hoàn thiện — bảng đấu dây bên cạnh đã dùng được.</p>
   </fieldset>
@@ -501,7 +502,7 @@ function enableCodegen() {
 $('#dl').addEventListener('click', async () => {
   const st = window.APP_STATE; if (!st || typeof window.generateProject !== 'function') return;
   try {
-    const proj = await window.generateProject({ cfg: st.cfg, bom: st.bom, pins: st.pins, style: $('#style').value });
+    const proj = await window.generateProject({ cfg: st.cfg, bom: st.bom, pins: st.pins, style: $('#style').value, padChip: $('#padchip').value });
     const blob = await window.makeZip(proj.files);
     const fname = (proj.name || 'xe-esp32') + '.zip';
     // Trong trình xem artifact của Claude: dùng capability downloads; ngoài đó (Firebase): link tải thường

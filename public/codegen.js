@@ -959,7 +959,7 @@ ${rows || '| (chưa có sơ đồ chân) | | | |'}
 4. Cắm board, bấm ✓ (Build) rồi → (Upload). Mở Serial Monitor 115200 để xem log.
 ${style === 'arduino' && n.chip !== 'ESP8266' ? '\n> Code dùng **Arduino-ESP32 core 3.x** (hàm `ledcAttach`/`ledcWrite(pin, duty)`). platformio.ini đã trỏ tới bản pioarduino; nếu dùng platform `espressif32` chính thức (core 2.x) sẽ báo lỗi ledcAttach.\n' : ''}
 ${link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
-- Tay cầm dùng board ${padFor(n.chip).name} (cùng dòng chip với xe; ESP8266 không có đủ ngõ ADC nên dùng ESP32-C3): joystick X → GPIO${padFor(n.chip).jx}, Y → GPIO${padFor(n.chip).jy}, nút → GPIO${padFor(n.chip).btn} (nối GND khi bấm).
+- Tay cầm dùng board ${padFor(n.padChip || n.chip).name} (${n.padChip ? 'chip tay cầm do anh chọn, độc lập với chip xe' : 'cùng dòng chip với xe; ESP8266 không có đủ ngõ ADC nên dùng ESP32-C3'}): joystick X → GPIO${padFor(n.padChip || n.chip).jx}, Y → GPIO${padFor(n.padChip || n.chip).jy}, nút → GPIO${padFor(n.padChip || n.chip).btn} (nối GND khi bấm).
 - Mở \`tay-cam/\` thành project riêng trong VS Code rồi nạp như trên.
 - Mặc định tay cầm gửi **broadcast**, xe nhận luôn không cần ghép. Nếu cả CLB chạy nhiều xe cùng lúc: nạp xe, mở Serial xem dòng \`MAC cua xe = ...\`, điền vào \`XE_MAC\` trong \`tay-cam/src/main.cpp\`.
 - Giữ yên joystick lúc bật tay cầm (để đo tâm). Bấm nút: bật/tắt chế độ tự dò line.
@@ -1014,6 +1014,7 @@ ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\
   function generateProject(o) {
     o = Object.assign({}, o || {}, adapt(o || {}));
     const n = norm(o.cfg);
+    n.padChip = /^ESP32(-(S2|S3|C3|C6))?$/.test(o.padChip || '') ? o.padChip : '';
     let style = o.style === 'espidf' ? 'espidf' : 'arduino';
     const extraWarn = [];
     if (style === 'espidf' && n.chip === 'ESP8266') { style = 'arduino'; extraWarn.push('ESP8266 không chạy ESP-IDF 5 — tự chuyển sang Arduino.'); }
@@ -1023,7 +1024,7 @@ ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\
     const files = {};
     files['platformio.ini'] = iniFor(n, style, r.libs);
     Object.assign(files, r.files);
-    if (r.link === 'espnow') Object.assign(files, controller(n.chip));
+    if (r.link === 'espnow') Object.assign(files, controller(n.padChip || n.chip));
     if (o.bom && o.bom.length) files['BOM.csv'] = 'hang_muc,ten,so_luong,don_gia,shop,link\n' + o.bom.map(b => [b.label || b.key, b.name || b.n, b.qty || 1, b.price || b.p || '', b.shop || '', b.link || ''].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
     // Chân code cần mà sơ đồ chân không có (thường do hết GPIO): khai báo -1 để vẫn build được + cảnh báo rõ
     if (files['include/pins.h']) {

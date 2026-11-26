@@ -869,25 +869,34 @@ ${rc ? '  servo_us(1500);\n' : ''}${sinit}  link_init();
   }
 
   // ---------- Tay cầm ESP-NOW ----------
-  function controller() {
-    const f = {};
-    f['tay-cam/platformio.ini'] = `; Tay cầm ESP-NOW — ESP32-C3 SuperMini
-[env:esp32-c3-devkitm-1]
+  // Tay cầm cùng dòng chip với xe (ESP-NOW cần WiFi: ESP32, S2, S3, C3, C6). Chân ADC1, tránh chân strapping.
+  // ESP8266 chỉ có 1 ngõ ADC nên không làm tay cầm 2 trục được -> dùng ESP32-C3.
+  const PADS = {
+    'ESP32':    { board: 'esp32dev', jx: 34, jy: 35, btn: 27, cdc: false, name: 'ESP32 DevKit' },
+    'ESP32-S2': { board: 'esp32-s2-saola-1', jx: 1, jy: 2, btn: 4, cdc: false, name: 'ESP32-S2' },
+    'ESP32-S3': { board: 'esp32-s3-devkitc-1', jx: 1, jy: 2, btn: 4, cdc: true, name: 'ESP32-S3' },
+    'ESP32-C3': { board: 'esp32-c3-devkitm-1', jx: 0, jy: 1, btn: 3, cdc: true, name: 'ESP32-C3 SuperMini' },
+    'ESP32-C6': { board: 'esp32-c6-devkitc-1', jx: 0, jy: 1, btn: 3, cdc: true, name: 'ESP32-C6' }
+  };
+  function padFor(chip) { return PADS[chip] || PADS['ESP32-C3']; }
+  function controller(chip) {
+    const f = {}, P = padFor(chip);
+    f['tay-cam/platformio.ini'] = `; Tay cầm ESP-NOW — ${P.name}
+[env:tay-cam]
 platform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
-board = esp32-c3-devkitm-1
+board = ${P.board}
 framework = arduino
 monitor_speed = 115200
-build_flags = -DARDUINO_USB_CDC_ON_BOOT=1
-`;
-    f['tay-cam/src/main.cpp'] = `// Tay cầm ESP-NOW: joystick X → GPIO0, Y → GPIO1 (ADC1), nút → GPIO3 (nối xuống GND)
+${P.cdc ? 'build_flags = -DARDUINO_USB_CDC_ON_BOOT=1\n' : ''}`;
+    f['tay-cam/src/main.cpp'] = `// Tay cầm ESP-NOW: joystick X → GPIO${P.jx}, Y → GPIO${P.jy} (ADC1), nút → GPIO${P.btn} (nối xuống GND)
 // Mặc định gửi broadcast nên KHÔNG cần ghép đôi. Muốn chỉ điều khiển 1 xe: điền MAC xe (in ra Serial khi xe khởi động) vào XE_MAC.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
 
-#define PIN_JX 0
-#define PIN_JY 1
-#define PIN_BTN 3
+#define PIN_JX ${P.jx}
+#define PIN_JY ${P.jy}
+#define PIN_BTN ${P.btn}
 uint8_t XE_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};   // FF... = broadcast
 
 typedef struct __attribute__((packed)) { int8_t x; int8_t y; uint8_t buttons; } Cmd;
@@ -950,7 +959,7 @@ ${rows || '| (chưa có sơ đồ chân) | | | |'}
 4. Cắm board, bấm ✓ (Build) rồi → (Upload). Mở Serial Monitor 115200 để xem log.
 ${style === 'arduino' && n.chip !== 'ESP8266' ? '\n> Code dùng **Arduino-ESP32 core 3.x** (hàm `ledcAttach`/`ledcWrite(pin, duty)`). platformio.ini đã trỏ tới bản pioarduino; nếu dùng platform `espressif32` chính thức (core 2.x) sẽ báo lỗi ledcAttach.\n' : ''}
 ${link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
-- ESP32-C3 SuperMini, joystick X → GPIO0, Y → GPIO1, nút → GPIO3 (nối GND khi bấm).
+- Tay cầm dùng board ${padFor(n.chip).name} (cùng dòng chip với xe; ESP8266 không có đủ ngõ ADC nên dùng ESP32-C3): joystick X → GPIO${padFor(n.chip).jx}, Y → GPIO${padFor(n.chip).jy}, nút → GPIO${padFor(n.chip).btn} (nối GND khi bấm).
 - Mở \`tay-cam/\` thành project riêng trong VS Code rồi nạp như trên.
 - Mặc định tay cầm gửi **broadcast**, xe nhận luôn không cần ghép. Nếu cả CLB chạy nhiều xe cùng lúc: nạp xe, mở Serial xem dòng \`MAC cua xe = ...\`, điền vào \`XE_MAC\` trong \`tay-cam/src/main.cpp\`.
 - Giữ yên joystick lúc bật tay cầm (để đo tâm). Bấm nút: bật/tắt chế độ tự dò line.
@@ -1014,7 +1023,7 @@ ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\
     const files = {};
     files['platformio.ini'] = iniFor(n, style, r.libs);
     Object.assign(files, r.files);
-    if (r.link === 'espnow') Object.assign(files, controller());
+    if (r.link === 'espnow') Object.assign(files, controller(n.chip));
     if (o.bom && o.bom.length) files['BOM.csv'] = 'hang_muc,ten,so_luong,don_gia,shop,link\n' + o.bom.map(b => [b.label || b.key, b.name || b.n, b.qty || 1, b.price || b.p || '', b.shop || '', b.link || ''].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
     // Chân code cần mà sơ đồ chân không có (thường do hết GPIO): khai báo -1 để vẫn build được + cảnh báo rõ
     if (files['include/pins.h']) {

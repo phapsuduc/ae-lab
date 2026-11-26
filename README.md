@@ -20,7 +20,7 @@ Năm nào CLB cũng lặp lại một chuyện: thành viên mới muốn làm x
 - Ước tính thời gian chạy pin; ô "Đã có" để trừ món CLB có sẵn; copy danh sách / link cấu hình để gửi team qua Zalo.
 - Trợ lý AI (Gemini, gọi qua Worker `/ask`): điền form bằng lời, giải thích kết quả, gỡ lỗi. Chỉ là phần phụ, tool vẫn chạy khi trợ lý lỗi.
 
-Thư viện hiện có khoảng 1.740 linh kiện (Motor, ESP, Driver, Nguồn, Sạc & BMS, Cảm biến, Truyền thông, Pin, Màn hình) thu thập từ thegioiic, Hshop, icdayroi, dientutuyetnga, Nshop, Shopee… (giá ngày 24–25/11/2026). Giá được tự cập nhật mỗi sáng thứ Hai bằng GitHub Actions (`scripts/check_prices.py`, không dùng AI; bỏ qua Shopee nên các dòng Shopee giữ giá cũ). Báo cáo mỗi lần chạy nằm ở `price-report.txt`.
+Thư viện hiện có khoảng 1.770 linh kiện (Motor, ESP, Driver, Nguồn, Sạc & BMS, Cảm biến, Truyền thông, Pin, Màn hình) thu thập từ thegioiic, Hshop, icdayroi, dientutuyetnga, Nshop, Shopee… (giá ngày 24–25/11/2026). Giá được tự cập nhật mỗi sáng thứ Hai bằng GitHub Actions (`scripts/check_prices.py`, không dùng AI; bỏ qua Shopee nên các dòng Shopee giữ giá cũ). Báo cáo mỗi lần chạy nằm ở `price-report.txt`.
 
 ## Cách tính (tóm tắt)
 
@@ -67,6 +67,9 @@ public/                 phần web (Cloudflare Workers Static Assets)
 src/worker.js           Worker: chỉ xử lý POST /ask, giữ API key Gemini
 wrangler.toml           cấu hình Worker, biến môi trường, thư mục public
 scripts/check_prices.py bot kiểm tra giá (chỉ dùng thư viện chuẩn của Python)
+scripts/export_data.js  xuất data.json từ bản chụp Sheet (chỉ cần Node)
+scripts/export-overrides.json  món loại không xuất + trường sửa tay trên web
+scripts/sheet-snapshot/ bản chụp thô 9 tab của Sheet "Thư viện linh kiện"
 .github/workflows/price-check.yml  chạy bot mỗi thứ Hai 07:00 (giờ VN)
 new-motors/             file JSON motor thu thập theo từng shop (dữ liệu trung gian, web không đọc)
 price-report.txt        báo cáo lần kiểm giá gần nhất
@@ -104,7 +107,7 @@ Chạy kiểm tra giá thủ công: trên GitHub vào Actions → "Kiem tra gia 
 
 ## Thêm / sửa linh kiện
 
-Sửa `public/data.json`: mảng các nhóm `{"k": "Motor", "items": [...]}`. Tên nhóm hiện có: Motor, ESP, Driver, Nguồn, Sạc & BMS, Cảm biến, Truyền thông, Pin, Màn hình. Trường chung của mỗi linh kiện:
+Sửa trên Sheet rồi xuất lại (mục "Xuất data.json từ Sheet"), hoặc sửa tay `public/data.json` rồi chạy `node scripts/export_data.js --pin`. File là mảng các nhóm `{"k": "Motor", "items": [...]}`. Tên nhóm hiện có: Motor, ESP, Driver, Nguồn, Sạc & BMS, Cảm biến, Truyền thông, Pin, Màn hình. Trường chung của mỗi linh kiện:
 
 | Trường | Ý nghĩa |
 |---|---|
@@ -136,6 +139,65 @@ console.log(r.warnings, r.slots.map(s=>s.label+': '+(s.opts[0]&&s.opts[0].n)), r
 ```
 
 `type` là `diff2` / `diff4` / `rc`; `link` là `Bluetooth` / `WiFi` / `ESP-NOW` / `RF`; `addons` gồm `line`, `obstacle`, `imu`, `encoder`, `display`, `power`, `can`. Kết quả trả về `calc`, `slots`, `warnings`, `formulas`, `total`. Tương tự, `pins.js` và `codegen.js` đều `require` được trong node.
+
+## Xuất data.json từ Sheet
+
+Sheet "Thư viện linh kiện" là thư viện gốc; `public/data.json` là bản web đọc. Chạy ở thư mục gốc repo (Node, không cần cài thêm gì; đã chạy trên Node 26):
+
+```
+git pull --rebase                      # lấy giá mới nhất của bot trước
+node scripts/export_data.js            # ghi public/data.json
+node scripts/export_data.js --check    # không ghi; exit 1 nếu data.json khác bản xuất
+node scripts/export_data.js --pin      # ghim sửa tay trong data.json vào export-overrides.json
+```
+
+Đọc báo cáo in ra trước khi commit, nhất là các mục có dấu ⚠ (trường món cũ sẽ đổi, món sẽ bị bỏ, ghi đè hết hiệu lực), rồi chạy `sh tests/run-all.sh`.
+
+Mỗi trường lấy theo thứ tự ưu tiên:
+
+1. `p`, `pd`, `st` của món đã có trên web: giữ của `data.json` cũ (bot giá quản; Sheet không được bot ghi về). Món mới lấy giá Sheet, `st: "old"`, chờ bot kiểm lần sau.
+2. `export-overrides.json` → `fields`: `{"sheet": giá trị suy ra từ Sheet, "web": giá trị muốn giữ}` (thiếu khóa = không có trường đó). Chỉ áp khi Sheet vẫn cho ra đúng giá trị `sheet`; nếu ô Sheet đã đổi thì lấy Sheet và báo "ghi đè hết hiệu lực". Muốn nhận giá trị Sheet cho một trường thì xóa mục của nó.
+3. Quy tắc đổi cột ở bảng dưới.
+
+`export-overrides.json` → `exclude` liệt kê món không đưa lên web: link chết (404) hoặc trùng link với món khác. Hết hàng thì **không** loại: bot ghi `st: "out"` và engine tự bỏ. Dòng có `danh_gia_project` khác `Giữ` cũng bị loại.
+
+Sửa tay `data.json` thì chạy `--pin` ngay sau đó, **trước khi** cập nhật bản chụp Sheet (ghim sau khi đổi bản chụp sẽ giữ nhầm giá trị cũ đè lên Sheet mới).
+
+### Cập nhật bản chụp Sheet
+
+Script không tự tải Sheet. Nhờ Claude đọc 9 tab bằng connector Claude Docs (`readCells`, chỉ đọc) và ghi vào `scripts/sheet-snapshot/*.json`, dạng `{"revision", "sheet", "range", "rows": {"1": [tên cột], "2": [...]}}`, giữ nguyên giá trị ô như connector trả về. Tên file: `motor`, `esp`, `driver`, `nguon`, `sac-bms`, `cam-bien`, `truyen-thong`, `pin`, `man-hinh`.
+
+### Cột Sheet → trường
+
+Chung: `id`→`id`, `ten_model`→`n`, `shop`→`shop`, `gia_vnd`→`p`, `link`→`u`, `ly_do`→`note`, `ghi_chu`→`gc`. Ô chữ trống thành `""`, ô số trống thành `null`.
+
+| Tab | Cột → trường |
+|---|---|
+| Motor | `kieu`→`kind`; `dien_ap_dinh_muc_V`→`v`, `vmin`; `toc_do_khong_tai_rpm`→`rpm`; `momen_kg.cm (servo: theo tên)`→`kg`; `dong_khong_tai_A`→`i0`; `dong_ket_A`→`istall`; `co_encoder`→`enc`; `duong_kinh_truc_mm`→`shaft`; `nguon_thong_so`→`ds`; suy ra `kgEst`, `servo`, `r360`, `kgStall` |
+| ESP | `chip`→`chip`; `dang`→`form`; `wifi`; `ble/bt_classic`→`bt`; `esp_now`→`espnow`; `so_gpio`→`gpio`; `cong_usb`→`usb`; `psram_MB`→`psram` |
+| Driver | `loai_driver`→`kind`; `ic`; `so_kenh`→`ch`; `dong_moi_kenh_A` (trống thì `dong_dinh_A (theo tên SP)`)→`ich`; `dien_ap_motor_V`→`vmin`, `vmax`; `dien_ap_logic_V`→`logic`; `dieu_khien`→`ctl` |
+| Nguồn | `kieu`→`kind`; `ic`; `vin_min_V`→`vin_min`; `vin_max_V`→`vin_max`; `vout`; `dong_max_A`→`a` |
+| Sạc & BMS | `loai_mach`→`kind`; `ic`; `cau_hinh`→`s`; `dong_A`→`a`; `cong_vao`→`in` |
+| Cảm biến | `loai_cam_bien`→`kind`; `ic`; `giao_tiep`→`bus`; `dien_ap_V`→`vcc`; `tam_do`→`range` |
+| Truyền thông | `loai_module`→`kind`; `ic`; `giao_tiep`→`bus`; `dien_ap_V`→`vcc`; `tam_xa`→`range` |
+| Pin | `hoa_hoc`→`chem`; `kieu_cell`→`cell`; `cau_hinh`→`s`; `dien_ap_V`→`v`; `dung_luong_mAh`→`mah`; `dong_xa (C/A)`→`c`, `ia`; `jack`; `bms_kem_theo`→`bms` |
+| Màn hình | `loai_man_hinh`→`kind`; `ic`; `kich_thuoc_inch`→`inch`; `do_phan_giai`→`res`; `giao_tiep`→`bus` |
+
+Quy tắc tách chữ:
+
+| Trường | Quy tắc | Ví dụ |
+|---|---|---|
+| `kgStall` | số sau chữ "Kẹt" (cho phép `≤`, `~`) trong `ghi_chu`, trừ dòng nguồn Datasheet | "Kẹt 27 kg·cm" → 27; "Kẹt ≤15 kg·cm?" → 15 |
+| `kg`, `kgEst` | nguồn Datasheet, ô mô-men trống mà có "Kẹt X": `kg` = X/4, `kgEst` = true | "Kẹt 0.8 kg·cm" → 0.2 |
+| Motor `v`, `vmin` | ô là dải: lấy hai đầu; ô là một số: `vmin` lấy từ dải "a–bV" trong ghi chú nếu b = số đó | "3–6" → 3, 6; 12 + "6–12V" → 6, 12 |
+| `rpm` | ô trống thì đọc "…RPM" trong tên (trừ servo) | |
+| `ds`, `enc` | `nguon_thong_so` bắt đầu bằng "Datasheet"; `co_encoder` = "Có" | |
+| `servo`, `r360` | kiểu Servo hoặc tên có chữ "servo"; servo và có "360" | |
+| Driver `ich` | số đứng đầu chuỗi | "1.5 (đỉnh 2)" → 1.5 |
+| Driver `vmin`, `vmax` | dải ở đầu chuỗi, không phải dải thì trống | "2–9.6" → 2, 9.6; "≤50" → trống |
+| `s` | số đầu tiên đứng trước chữ S | "1S" → 1; "2–6S" → 6 |
+| Pin `c`, `ia` | "12C": `c` = 12, `ia` = c × mAh / 1000; "10A": `ia` = 10 | "12C", 2500mAh → 30 A |
+| BMS `a` | số đứng đầu; ghi công suất (W) thì trống | "≤1A" → 1; "100W" → trống |
 
 ## Bảo mật
 

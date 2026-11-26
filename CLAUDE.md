@@ -1,6 +1,6 @@
 # AE Lab — ghi chú bàn giao cho Claude Code
 
-Tool nội bộ CLB Nghiên cứu Khoa học AE (UTE): chọn linh kiện xe ESP32 từ ~1.742 món, bảng đấu chân, sinh project PlatformIO (Arduino / ESP-IDF), trợ lý AI (Gemini qua Cloudflare Worker).
+Tool nội bộ CLB Nghiên cứu Khoa học AE (UTE): chọn linh kiện xe ESP32 từ ~1.769 món, bảng đấu chân, sinh project PlatformIO (Arduino / ESP-IDF), trợ lý AI (Gemini qua Cloudflare Worker).
 Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Người dùng: Võ Minh Đức. Trả lời bằng tiếng Việt.
 
 ## Cấu trúc
@@ -14,7 +14,7 @@ Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Ngư
 - Push lên `main` = Cloudflare Workers Builds tự deploy (~3–5 phút). Bot cũng commit lên main, nên luôn `git pull --rebase` trước khi push.
 - Độ dốc: ô web nhập **độ**; `readInp()` đổi sang **%** (`tan·100`) trước khi vào engine. Gọi `selectParts` trực tiếp thì truyền %.
 - `st` của item: `ok` / `out` (engine bỏ hẳn) / `old`, `chk`, `fail` (còn chọn được nhưng xếp sau, +80.000đ, có cảnh báo). `kgEst:true` = mô-men ước tính, phải nói rõ trong `gc`.
-- Sửa `data.json`: không bịa số; ghi URL nguồn vào `gc`; giữ nguyên id/p/pd/st/u; JSON hợp lệ. Số lượng item hiện 1742.
+- Sửa `data.json`: không bịa số; ghi URL nguồn vào `gc`; giữ nguyên id/p/pd/st/u; JSON hợp lệ. Số lượng item hiện 1769. Sửa tay xong chạy `node scripts/export_data.js --pin` (xem README, mục "Xuất data.json từ Sheet").
 - `generateProject({cfg, bom, pins, style, padChip})`. Cảnh báo driver ở `driverWarn()` dùng chung Arduino/ESP-IDF. Tay cầm ESP-NOW chọn chip độc lập (`padChip`); ESP8266 không làm tay cầm (1 ADC) → mặc định C3.
 - An toàn H-bridge đã rà (BTS7960 EN thấp = thả trôi, TB6612 STBY sau khi IN thấp, L298N phải tháo jumper ENA/ENB...). Đừng đổi thứ tự init motor khi chưa hiểu lý do.
 - Commit kết thúc bằng 2 dòng `Co-Authored-By` + `Claude-Session` theo hướng dẫn của phiên.
@@ -26,8 +26,8 @@ Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Ngư
 4. Bổ sung mô-men cho ~40 motor và vài servo còn thiếu (trang shop thường chỉ ghi trong ảnh; cần datasheet hãng).
 5. 119 dòng Shopee giá cũ: cần Đức quyết (giữ / cập nhật / bỏ).
 
-## Chưa có trong repo
-- Script/Google Sheet gốc đã dựng `data.json` (cần Sheet gốc "Thư viện linh kiện" từ Đức). `check_prices.py` chỉ cập nhật trường giá.
+## Xuất từ Sheet
+- `scripts/export_data.js` + `scripts/sheet-snapshot/` + `scripts/export-overrides.json` dựng lại `data.json` từ Sheet "Thư viện linh kiện" (artifact Claude Sheets, chỉ đọc). `--check` phải khớp trước khi commit data. `check_prices.py` chỉ cập nhật trường giá, không ghi về Sheet.
 
 ## Việc chỉ Đức làm được
 - WAF rate limit cho `/ask` trên Cloudflare; quota Google AI Studio.

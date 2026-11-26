@@ -45,8 +45,15 @@ async function handle(req, env) {
     const origin = req.headers.get('Origin') || '';
     if (!env.ALLOWED_ORIGIN || origin !== env.ALLOWED_ORIGIN) return json(env, { error: 'forbidden' }, 403);   // thiếu biến cấu hình thì từ chối (fail-closed)
 
-    // Giới hạn mỗi IP mỗi ngày
     const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+
+    // Giới hạn tần suất theo IP (binding ASK_LIMITER trong wrangler.toml)
+    if (env.ASK_LIMITER) {
+      const { success } = await env.ASK_LIMITER.limit({ key: ip });
+      if (!success) return json(env, { error: 'rate_limit', message: 'Bạn hỏi nhanh quá, đợi khoảng 1 phút rồi thử lại nhé.' }, 429);
+    }
+
+    // Giới hạn mỗi IP mỗi ngày
     const day = new Date().toISOString().slice(0, 10);
     const k = ip + '|' + day;
     const n = (hits.get(k) || 0) + 1;

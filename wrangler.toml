@@ -8,6 +8,15 @@ preview_urls = false
 [placement]
 region = "aws:us-east-1"
 
+# Chan spam /ask: toi da 20 lan goi moi 60 giay cho moi IP (dem rieng o tung diem Cloudflare, gan dung)
+[[ratelimits]]
+name = "ASK_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60   # chi nhan 10 hoac 60
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

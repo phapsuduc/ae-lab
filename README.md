@@ -140,7 +140,8 @@ console.log(r.warnings, r.slots.map(s=>s.label+': '+(s.opts[0]&&s.opts[0].n)), r
 ## Bảo mật
 
 - Giới hạn 40 câu/ngày theo IP chỉ là giới hạn mềm: bộ đếm nằm trong bộ nhớ của từng instance Worker, bị reset khi instance khởi động lại và không dùng chung giữa các instance, nên không chặn được người cố tình spam.
-- Nên bật Cloudflare WAF Rate Limiting cho đường `/ask` (Security → WAF → Rate limiting rules) để chặn thật.
+- `/ask` có thêm rate limit trong Worker (binding `ASK_LIMITER` trong `wrangler.toml`, cần wrangler 4.36.0 trở lên): 20 lần gọi mỗi 60 giây cho mỗi IP. Bộ đếm tính gần đúng và riêng theo từng điểm máy chủ Cloudflare, nên không chặn được người gọi từ nhiều IP. Người dùng chung một mạng (cùng IP) dùng chung giới hạn này.
+- WAF Rate limiting rules gắn theo tên miền (zone) của mình; muốn dùng thì cần gắn tên miền riêng thay cho `*.workers.dev`.
 - Nên đặt quota / giới hạn chi tiêu cho key trong Google AI Studio, phòng khi bị lạm dụng.
 - `GEMINI_API_KEY` chỉ nằm trong secret của Cloudflare và `.dev.vars` (đã ignore), không commit. `ALLOWED_ORIGIN` chỉ chặn trình duyệt web khác gọi `/ask`, không thay được rate limit.
 

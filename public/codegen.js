@@ -499,9 +499,9 @@ void canSendStatus(int16_t left, int16_t right, uint16_t mv) {
 ${is8266 ? '' : '#include <esp_task_wdt.h>\n'}
 `;
     if (rc) {
-      m += `// Servo lái dùng LEDC 50 Hz (không cần thư viện)
-static void servoWriteUs(int us) {
-${is8266 ? '  analogWriteFreq(50); analogWrite(PIN_SERVO, (long)us * 255 / 20000);   // ESP8266: tạm dùng analogWrite' : '  ledcWrite(PIN_SERVO, (uint32_t)us * 16383 / 20000);   // 14 bit, chu kỳ 20 ms'}
+      m += `// Servo lái: ESP32 dùng LEDC 50 Hz, ESP8266 dùng thư viện Servo
+${is8266 ? '#include <Servo.h>\nstatic Servo sv;\n' : ''}static void servoWriteUs(int us) {
+${is8266 ? '  sv.writeMicroseconds(us);   // ESP8266: thư viện Servo (không đổi tần số PWM chung của motor)' : '  ledcWrite(PIN_SERVO, (uint32_t)us * 16383 / 20000);   // 14 bit, chu kỳ 20 ms'}
 }
 `;
       if (!pt.has('servo')) warn.push('Xe RC nhưng chưa có chân servo trong sơ đồ chân.');
@@ -510,7 +510,7 @@ ${is8266 ? '  analogWriteFreq(50); analogWrite(PIN_SERVO, (long)us * 255 / 20000
   motorInit();   // đưa chân motor về mức an toàn ngay đầu setup()
   Serial.begin(115200);
   delay(300);
-${rc && !is8266 ? '  ledcAttach(PIN_SERVO, 50, 14);\n  servoWriteUs(SERVO_CENTER_US);\n' : ''}  sensorsInit();
+${rc ? (is8266 ? '  sv.attach(PIN_SERVO, 500, 2500);\n  servoWriteUs(SERVO_CENTER_US);\n' : '  ledcAttach(PIN_SERVO, 50, 14);\n  servoWriteUs(SERVO_CENTER_US);\n') : ''}  sensorsInit();
   linkInit();
   // Watchdog: bật SAU khi WiFi/BLE/ESP-NOW khởi tạo xong (init lâu có thể > timeout). Loop treo >2 s → reset, chân motor về mức an toàn.
 ${is8266 ? '  ESP.wdtEnable(2000);   // ESP8266: watchdog phần mềm (loop() phải trả về / gọi delay)' : `  {
@@ -577,7 +577,7 @@ ${softStart(A, false)}  if (estop) motorStop();   // EN/IN về mức thấp nga
     }
     m += '  delay(5);\n}\n';
     files['src/main.cpp'] = m;
-    return { files, libs, warn };
+    return { files, libs, warn, link };
   }
 
   // ======================= ESP-IDF =======================
@@ -608,6 +608,8 @@ ${softStart(A, false)}  if (estop) motorStop();   // EN/IN về mức thấp nga
       else { chOf[sd].push(ch.length, ch.length + 1); ch.push(`PIN_MOTOR${sd}_IN1`, `PIN_MOTOR${sd}_IN2`); }
     });
     const servoCh = rc ? ch.length : -1;
+    const maxCh = /C3|C6/.test(n.chip) ? 6 : 8;
+    if (ch.length + (rc ? 1 : 0) > maxCh) warn.push(`Cần ${ch.length + (rc ? 1 : 0)} kênh LEDC nhưng ${n.chip} chỉ có ${maxCh} — ledc_channel_config() báo lỗi và ESP_ERROR_CHECK sẽ abort lúc khởi động. Giảm số motor/servo hoặc đổi sang ESP32/S2/S3.`);
     let c = `// main.c — xe ${n.type} trên ESP-IDF 5.x (${n.chip}, driver ${n.driver}, điều khiển ${link})
 // Cấu trúc: task_control (50 Hz) đọc lệnh + cảm biến → motor; ${link === 'wifi' ? 'esp_http_server' : 'ESP-NOW callback'} cập nhật lệnh.
 #include <stdio.h>
@@ -645,6 +647,7 @@ static void pwm_init(void) {
   ESP_ERROR_CHECK(ledc_timer_config(&t));
   const int pins[] = { ${ch.join(', ')} };
   for (int i = 0; i < ${ch.length}; i++) {
+    if (pins[i] < 0) continue;   // chân chưa gán (pins.h = -1): bỏ qua thay vì ESP_ERROR_CHECK abort lúc boot
     ledc_channel_config_t c = { .gpio_num = pins[i], .speed_mode = LEDC_LOW_SPEED_MODE, .channel = (ledc_channel_t)i,
                                 .timer_sel = LEDC_TIMER_0, .duty = 0, .hpoint = 0 };
     ESP_ERROR_CHECK(ledc_channel_config(&c));
@@ -862,7 +865,7 @@ ${rc ? '  servo_us(1500);\n' : ''}${sinit}  link_init();
 }
 `;
     files['src/main.c'] = c;
-    return { files, libs: [], warn };
+    return { files, libs: [], warn, link };
   }
 
   // ---------- Tay cầm ESP-NOW ----------
@@ -924,9 +927,9 @@ void loop() {
   }
 
   // ---------- README ----------
-  function readme(n, pt, style, warn, libs) {
+  function readme(n, pt, style, warn, libs, link) {
     const rows = Object.keys(pt.P).map(r => { const p = pt.P[r]; return `| ${r} | GPIO${p.gpio} | ${p.dir || ''} | ${p.note || ''} |`; }).join('\n');
-    const linkTxt = { bt: n.chip === 'ESP32' ? 'Bluetooth Classic (app "Serial Bluetooth Terminal", gửi `x,y,nut` + xuống dòng, vd `0,100,0`)' : 'BLE UART (app "Serial Bluetooth Terminal" chế độ BLE hoặc nRF Connect, gửi `x,y,nut`)', wifi: 'WiFi: điện thoại kết nối mạng `XE-ESP32` (mật khẩu `12345678`) rồi mở http://192.168.4.1', espnow: 'ESP-NOW với tay cầm trong thư mục `tay-cam/`', rf: 'nRF24L01 (địa chỉ "XE001", gói 3 byte x,y,nút)' }[n.link];
+    const linkTxt = { bt: n.chip === 'ESP32' ? 'Bluetooth Classic (app "Serial Bluetooth Terminal", gửi `x,y,nut` + xuống dòng, vd `0,100,0`)' : 'BLE UART (app "Serial Bluetooth Terminal" chế độ BLE hoặc nRF Connect, gửi `x,y,nut`)', wifi: 'WiFi: điện thoại kết nối mạng `XE-ESP32` (mật khẩu `12345678`) rồi mở http://192.168.4.1', espnow: 'ESP-NOW với tay cầm trong thư mục `tay-cam/`', rf: 'nRF24L01 (địa chỉ "XE001", gói 3 byte x,y,nút)' }[link];
     return `# ${n.name} — code sinh tự động
 
 - Chip: **${n.chip}** · Driver: **${n.driver}** · Kiểu xe: **${n.type}** · Kiểu code: **${style === 'espidf' ? 'ESP-IDF 5.x' : 'Arduino (core 3.x)'}**
@@ -946,7 +949,7 @@ ${rows || '| (chưa có sơ đồ chân) | | | |'}
 3. Lần đầu PlatformIO tự tải toolchain${libs.length ? ' và thư viện (' + libs.join(', ') + ')' : ''} — cần mạng, chờ vài phút.
 4. Cắm board, bấm ✓ (Build) rồi → (Upload). Mở Serial Monitor 115200 để xem log.
 ${style === 'arduino' && n.chip !== 'ESP8266' ? '\n> Code dùng **Arduino-ESP32 core 3.x** (hàm `ledcAttach`/`ledcWrite(pin, duty)`). platformio.ini đã trỏ tới bản pioarduino; nếu dùng platform `espressif32` chính thức (core 2.x) sẽ báo lỗi ledcAttach.\n' : ''}
-${n.link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
+${link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
 - ESP32-C3 SuperMini, joystick X → GPIO0, Y → GPIO1, nút → GPIO3 (nối GND khi bấm).
 - Mở \`tay-cam/\` thành project riêng trong VS Code rồi nạp như trên.
 - Mặc định tay cầm gửi **broadcast**, xe nhận luôn không cần ghép. Nếu cả CLB chạy nhiều xe cùng lúc: nạp xe, mở Serial xem dòng \`MAC cua xe = ...\`, điền vào \`XE_MAC\` trong \`tay-cam/src/main.cpp\`.
@@ -958,7 +961,7 @@ ${n.link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
 - HC-SR04: chân **ECHO ra 5V** — chia áp (vd 1 kΩ nối tiếp + 2 kΩ xuống GND) trước khi vào ESP.
 - Lần đầu chạy thử: kê bánh xe lên khỏi mặt bàn. Mất lệnh quá 0,5 s hoặc gặp vật cản thì xe **dừng ngay** (không ramp); có watchdog 2 s tự reset nếu vòng lặp bị treo (chân motor khởi động ở mức an toàn).
 - \`MAX_PWM\` = **${n.maxPwm}**${n.maxPwm < 255 ? ' (đã tự giới hạn vì pin đầy cao hơn điện áp motor — đừng tăng lên 255)' : ''}. Đổi pin cao áp hơn thì giảm lại.
-${n.link === 'wifi' ? '- **Bảo mật WiFi:** xe phát WiFi AP với mật khẩu cố định `12345678` — ai biết/đoán được mật khẩu và đứng gần xe đều điều khiển được. Hãy đổi `WIFI_AP_PASS` (Arduino: `include/config.h`; ESP-IDF: đầu `src/main.c`; tối thiểu 8 ký tự) trước khi mang đi thi/biểu diễn.\n' : ''}${n.link === 'espnow' ? '- **Bảo mật ESP-NOW:** tay cầm gửi **broadcast, không mã hóa** — bất kỳ ESP nào gần xe cũng có thể gửi lệnh điều khiển xe. Chỉ dùng nơi an toàn; ESP-NOW ở đây không có mật khẩu để đổi, và nên điền `XE_MAC` để chỉ gửi đúng xe.\n' : ''}- **Pin yếu / quá dòng chỉ ghi log, KHÔNG tự cắt:** code chỉ in cảnh báo điện áp pin thấp hoặc dòng cao ra Serial/log, không tự ngắt motor. Tự theo dõi pin (Li-ion không xả dưới ~3,0 V/cell) và dừng xe khi pin yếu hoặc driver nóng.
+${link === 'wifi' ? '- **Bảo mật WiFi:** xe phát WiFi AP với mật khẩu cố định `12345678` — ai biết/đoán được mật khẩu và đứng gần xe đều điều khiển được. Hãy đổi `WIFI_AP_PASS` (Arduino: `include/config.h`; ESP-IDF: đầu `src/main.c`; tối thiểu 8 ký tự) trước khi mang đi thi/biểu diễn.\n' : ''}${link === 'espnow' ? '- **Bảo mật ESP-NOW:** tay cầm gửi **broadcast, không mã hóa** — bất kỳ ESP nào gần xe cũng có thể gửi lệnh điều khiển xe. Chỉ dùng nơi an toàn; ESP-NOW ở đây không có mật khẩu để đổi, và nên điền `XE_MAC` để chỉ gửi đúng xe.\n' : ''}- **Pin yếu / quá dòng chỉ ghi log, KHÔNG tự cắt:** code chỉ in cảnh báo điện áp pin thấp hoặc dòng cao ra Serial/log, không tự ngắt motor. Tự theo dõi pin (Li-ion không xả dưới ~3,0 V/cell) và dừng xe khi pin yếu hoặc driver nóng.
 - Code có **khởi động mềm** (\`RAMP_STEP\`): ga tăng dần ~0,2 s để giảm dòng đỉnh qua driver.${n.add.encoder ? ' Có **chống kẹt bánh**: cấp ga mà encoder không quay quá 0,5 s thì ngắt motor 1 s.' : ' Không có encoder nên không tự phát hiện kẹt bánh — đừng giữ ga khi xe bị chặn.'}
 ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\n') + '\n' : ''}`;
   }
@@ -1011,7 +1014,7 @@ ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\
     const files = {};
     files['platformio.ini'] = iniFor(n, style, r.libs);
     Object.assign(files, r.files);
-    if (n.link === 'espnow' || (style === 'espidf' && n.link === 'rf')) Object.assign(files, controller());
+    if (r.link === 'espnow') Object.assign(files, controller());
     if (o.bom && o.bom.length) files['BOM.csv'] = 'hang_muc,ten,so_luong,don_gia,shop,link\n' + o.bom.map(b => [b.label || b.key, b.name || b.n, b.qty || 1, b.price || b.p || '', b.shop || '', b.link || ''].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
     // Chân code cần mà sơ đồ chân không có (thường do hết GPIO): khai báo -1 để vẫn build được + cảnh báo rõ
     if (files['include/pins.h']) {
@@ -1024,7 +1027,7 @@ ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\
         warn.push(`Thiếu GPIO cho: ${[...miss].join(', ')} — chip không đủ chân cho tất cả chức năng đã chọn. Bớt chức năng hoặc chọn ESP32/ESP32-S3 DevKit nhiều chân hơn.`);
       }
     }
-    files['README.md'] = readme(n, pt, style, warn, r.libs);
+    files['README.md'] = readme(n, pt, style, warn, r.libs, r.link);
     const name = (n.name + '-' + n.chip + '-' + style).toLowerCase().replace(/[^a-z0-9-]/g, '-');
     const pref = {};
     Object.keys(files).forEach(k => pref[name + '/' + k] = files[k]);

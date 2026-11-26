@@ -39,8 +39,9 @@ Phần này mình muốn ghi rõ vì đây là chỗ dễ sai nhất.
 
 - Rất nhiều motor giá rẻ không có số mô-men. Ban đầu tool cho mấy motor này lọt qua bộ lọc, có lúc còn xếp lên đầu. Đã sửa: motor chưa có số luôn đứng sau, và nếu không có motor nào đủ khỏe thì tool báo thẳng thay vì gợi ý bừa.
 - Xe RC tốc độ cao (~11 km/h, bánh 85 mm) gần như không có motor phù hợp trong mấy shop quen. Motor 370/520 ở trên 1000 vòng/phút chỉ còn 0,1–0,4 kg·cm. Đang bổ sung motor 775/555 có hộp số.
-- Code ESP-IDF chưa hỗ trợ BLE, nRF24, OLED, VL53L0X.
-- Code sinh ra mới soát cú pháp, chưa nạp thử hết các tổ hợp. <!-- TODO (anh Đức tự điền): cập nhật khi build/nạp thật -->
+- ESP-IDF đã có BLE (NimBLE; ESP32 thường cũng dùng BLE, không phải Bluetooth Classic như bản Arduino), nRF24, OLED SSD1306 và VL53L0X bằng driver viết gọn trong `codegen.js`. 26/27 tổ hợp thử (ESP32, S3, C3, C6, S2) `pio run` đạt với espressif32 6.13.0; tổ hợp S3 4WD + BLE + dò line + encoder + HC-SR04 chưa đạt vì trình biên dịch bị lỗi nội bộ trong file `esp_lcd` của chính ESP-IDF. Các driver này chưa nạp lên mạch thật.
+- C3 + TB6612 + nRF24 không đủ chân (thiếu CE): build qua nhưng RF không chạy; dùng driver 2 chân mỗi motor (vd A4950) hoặc chip nhiều chân hơn.
+- Code Arduino và tay cầm ESP-NOW mới soát cú pháp trong đợt này; chưa nạp thử tổ hợp nào lên mạch. <!-- TODO (anh Đức tự điền): cập nhật khi build/nạp thật -->
 
 ## Kiểm chứng thực tế
 

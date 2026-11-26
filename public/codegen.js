@@ -581,23 +581,427 @@ ${softStart(A, false)}  if (estop) motorStop();   // EN/IN về mức thấp nga
   }
 
   // ======================= ESP-IDF =======================
+  // ---------- Driver ESP-IDF viết gọn (file tĩnh, chỉ thêm vào project khi cần) ----------
+  const IDF_BLE_H = String.raw`// ble_uart.h — BLE UART kiểu Nordic (NUS) trên NimBLE
+#pragma once
+typedef void (*ble_line_cb_t)(const char *line);
+// Quảng bá tên "XE-ESP32"; mỗi dòng (kết thúc bằng xuống dòng) ghi vào đặc tính RX sẽ gọi cb()
+void ble_uart_init(ble_line_cb_t cb);
+`;
+  const IDF_BLE_C = String.raw`// ble_uart.c — app "Serial Bluetooth Terminal" (chế độ BLE) hoặc nRF Connect gửi "x,y,nut" + xuống dòng
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include "ble_uart.h"
+#include "esp_err.h"
+#include "esp_log.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "host/ble_hs.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
+
+#define BLE_NAME "XE-ESP32"
+static const char *TAG = "ble";
+static ble_line_cb_t s_cb;
+static uint8_t s_addr_type;
+
+// UUID viết ngược byte: 6E40000x-B5A3-F393-E0A9-E50E24DCCA9E
+#define NUS_UUID(x) BLE_UUID128_INIT(0x9E, 0xCA, 0xDC, 0x24, 0x0E, 0xE5, 0xA9, 0xE0, 0x93, 0xF3, 0xA3, 0xB5, (x), 0x00, 0x40, 0x6E)
+static const ble_uuid128_t UUID_SVC = NUS_UUID(0x01);
+static const ble_uuid128_t UUID_RX = NUS_UUID(0x02);
+static const ble_uuid128_t UUID_TX = NUS_UUID(0x03);
+
+// Ghép các gói BLE thành dòng; dòng dài quá bộ đệm thì bỏ cả dòng
+static char s_line[32];
+static size_t s_len = 0;
+static void feed(char c) {
+  if (c == '\n') {
+    if (s_len < sizeof s_line) { s_line[s_len] = 0; s_cb(s_line); }
+    s_len = 0;
+  } else if (c != '\r') {
+    if (s_len < sizeof s_line - 1) s_line[s_len++] = c; else s_len = sizeof s_line;
+  }
+}
+
+static int chr_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg) {
+  if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_UNLIKELY;
+  for (struct os_mbuf *om = ctxt->om; om != NULL; om = SLIST_NEXT(om, om_next))
+    for (int i = 0; i < om->om_len; i++) feed((char)om->om_data[i]);
+  return 0;
+}
+
+static const struct ble_gatt_svc_def SVCS[] = {
+  { .type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &UUID_SVC.u,
+    .characteristics = (struct ble_gatt_chr_def[]) {
+      { .uuid = &UUID_RX.u, .access_cb = chr_access, .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP },
+      { .uuid = &UUID_TX.u, .access_cb = chr_access, .flags = BLE_GATT_CHR_F_NOTIFY },
+      { 0 } } },
+  { 0 }
+};
+
+static void advertise(void);
+static int gap_event(struct ble_gap_event *ev, void *arg) {
+  switch (ev->type) {
+    case BLE_GAP_EVENT_CONNECT:
+      if (ev->connect.status != 0) advertise(); else ESP_LOGI(TAG, "da ket noi");
+      break;
+    case BLE_GAP_EVENT_DISCONNECT: s_len = 0; advertise(); break;
+    case BLE_GAP_EVENT_ADV_COMPLETE: advertise(); break;
+    default: break;
+  }
+  return 0;
+}
+
+static void advertise(void) {
+  // Gói quảng bá chỉ 31 byte: tên ở gói chính, UUID 128 bit ở gói trả lời quét
+  struct ble_hs_adv_fields f = { 0 };
+  f.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+  f.name = (const uint8_t *)BLE_NAME; f.name_len = strlen(BLE_NAME); f.name_is_complete = 1;
+  struct ble_hs_adv_fields r = { 0 };
+  r.uuids128 = &UUID_SVC; r.num_uuids128 = 1; r.uuids128_is_complete = 1;
+  struct ble_gap_adv_params p = { .conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN };
+  int rc = ble_gap_adv_set_fields(&f);
+  if (rc == 0) rc = ble_gap_adv_rsp_set_fields(&r);
+  if (rc == 0) rc = ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
+  if (rc != 0) ESP_LOGE(TAG, "quang ba loi %d", rc);
+}
+
+static void on_sync(void) {
+  int rc = ble_hs_id_infer_auto(0, &s_addr_type);
+  if (rc != 0) { ESP_LOGE(TAG, "khong lay duoc dia chi BLE %d", rc); return; }
+  advertise();
+}
+
+static void host_task(void *arg) {
+  nimble_port_run();   // chạy đến khi nimble_port_stop()
+  nimble_port_freertos_deinit();
+}
+
+void ble_uart_init(ble_line_cb_t cb) {
+  s_cb = cb;
+  ESP_ERROR_CHECK(nimble_port_init());
+  ble_hs_cfg.sync_cb = on_sync;
+  ble_svc_gap_init();
+  ble_svc_gatt_init();
+  int rc = ble_gatts_count_cfg(SVCS);
+  if (rc == 0) rc = ble_gatts_add_svcs(SVCS);
+  if (rc != 0) { ESP_LOGE(TAG, "khoi tao GATT loi %d", rc); return; }
+  ble_svc_gap_device_name_set(BLE_NAME);
+  nimble_port_freertos_init(host_task);
+  ESP_LOGI(TAG, "BLE UART: tim thiet bi %s, gui \"x,y,nut\" + xuong dong", BLE_NAME);
+}
+`;
+  const IDF_NRF_H = String.raw`// nrf24.h — nhận gói nRF24L01 qua driver spi_master của ESP-IDF
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+// Cấu hình khớp mặc định của thư viện RF24 (kênh 76, 1 Mbps, CRC 16 bit, auto-ack), PA_LOW, nghe pipe 1
+bool nrf24_init(int sck, int miso, int mosi, int csn, int ce, const uint8_t addr[5], uint8_t payload);
+// Lấy 1 gói (đúng payload byte) nếu có; trả false khi không có gói hoặc module không trả lời
+bool nrf24_read(uint8_t *buf);
+`;
+  const IDF_NRF_C = String.raw`#include <string.h>
+#include "nrf24.h"
+#include "driver/gpio.h"
+#include "driver/spi_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static spi_device_handle_t s_spi;
+static uint8_t s_payload;
+static bool s_ok = false;
+
+// Một giao dịch: byte lệnh + n byte dữ liệu (n <= 32). Trả về thanh ghi STATUS; rx (nếu có) nhận n byte
+static uint8_t xfer(uint8_t cmd, const uint8_t *tx, uint8_t *rx, int n) {
+  uint8_t out[33] = { cmd }, in[33] = { 0 };
+  if (tx) memcpy(out + 1, tx, n); else memset(out + 1, 0xFF, n);
+  spi_transaction_t t = { .length = 8 * (n + 1), .tx_buffer = out, .rx_buffer = in };
+  if (spi_device_polling_transmit(s_spi, &t) != ESP_OK) return 0xFF;
+  if (rx) memcpy(rx, in + 1, n);
+  return in[0];
+}
+static void reg_write(uint8_t reg, uint8_t val) { xfer(0x20 | reg, &val, NULL, 1); }
+static uint8_t reg_read(uint8_t reg) { uint8_t v = 0; xfer(reg, NULL, &v, 1); return v; }
+
+bool nrf24_init(int sck, int miso, int mosi, int csn, int ce, const uint8_t addr[5], uint8_t payload) {
+  if (sck < 0 || miso < 0 || mosi < 0 || csn < 0 || ce < 0 || payload < 1 || payload > 32) return false;
+  s_payload = payload;
+  gpio_reset_pin(ce); gpio_set_direction(ce, GPIO_MODE_OUTPUT); gpio_set_level(ce, 0);
+  spi_bus_config_t bus = { .sclk_io_num = sck, .miso_io_num = miso, .mosi_io_num = mosi, .quadwp_io_num = -1, .quadhd_io_num = -1 };
+  if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_DISABLED) != ESP_OK) return false;
+  spi_device_interface_config_t dev = { .clock_speed_hz = 4 * 1000 * 1000, .mode = 0, .spics_io_num = csn, .queue_size = 1 };
+  if (spi_bus_add_device(SPI2_HOST, &dev, &s_spi) != ESP_OK) return false;
+  vTaskDelay(pdMS_TO_TICKS(100));   // chờ module khởi động
+  reg_write(0x00, 0x0C);            // CONFIG: CRC 2 byte, đang tắt nguồn
+  reg_write(0x01, 0x3F);            // EN_AA: auto-ack
+  reg_write(0x02, 0x02);            // EN_RXADDR: chỉ pipe 1
+  reg_write(0x03, 0x03);            // SETUP_AW: địa chỉ 5 byte
+  reg_write(0x04, 0x5F);            // SETUP_RETR: 1,5 ms x 15 lần
+  reg_write(0x05, 76);              // RF_CH
+  reg_write(0x06, 0x03);            // RF_SETUP: 1 Mbps, PA_LOW
+  reg_write(0x1C, 0x00);            // DYNPD: gói độ dài cố định
+  reg_write(0x1D, 0x00);            // FEATURE
+  reg_write(0x12, payload);         // RX_PW_P1
+  xfer(0x20 | 0x0B, addr, NULL, 5); // RX_ADDR_P1
+  xfer(0xE2, NULL, NULL, 0);        // FLUSH_RX
+  xfer(0xE1, NULL, NULL, 0);        // FLUSH_TX
+  reg_write(0x07, 0x70);            // xoá cờ trong STATUS
+  if (reg_read(0x03) != 0x03 || reg_read(0x05) != 76) return false;   // đọc lại không khớp: không có module
+  reg_write(0x00, 0x0F);            // PWR_UP + PRIM_RX
+  vTaskDelay(pdMS_TO_TICKS(5));
+  gpio_set_level(ce, 1);            // bắt đầu nghe
+  s_ok = true;
+  return true;
+}
+
+bool nrf24_read(uint8_t *buf) {
+  if (!s_ok) return false;
+  uint8_t st = xfer(0xFF, NULL, NULL, 0);   // NOP: chỉ đọc STATUS
+  if (((st >> 1) & 7) != 1) return false;   // 7 = FIFO rỗng; MISO hở (0x00 / 0xFF) cũng bị loại
+  xfer(0x61, NULL, buf, s_payload);         // R_RX_PAYLOAD
+  reg_write(0x07, 0x40);                    // xoá cờ RX_DR
+  return true;
+}
+`;
+  const IDF_OLED_H = String.raw`// oled.h — màn hình OLED SSD1306 128x64 qua I2C (địa chỉ 0x3C), chữ 5x7, 21 ký tự mỗi dòng
+#pragma once
+#include <stdbool.h>
+#include "driver/i2c_master.h"
+bool oled_init(i2c_master_bus_handle_t bus);
+void oled_show(const char *line1, const char *line2);   // chỉ ASCII (không dấu)
+`;
+  const IDF_OLED_C = String.raw`#include <stdint.h>
+#include <string.h>
+#include "oled.h"
+
+static i2c_master_dev_handle_t s_dev;
+static bool s_ok = false;
+
+// Font 5x7 chuẩn, ASCII 32..126 — trích từ glcdfont.c của Adafruit GFX Library (giấy phép BSD)
+static const uint8_t FONT[95][5] = {
+  {0x00,0x00,0x00,0x00,0x00}, {0x00,0x00,0x5F,0x00,0x00}, {0x00,0x07,0x00,0x07,0x00}, {0x14,0x7F,0x14,0x7F,0x14}, {0x24,0x2A,0x7F,0x2A,0x12}, {0x23,0x13,0x08,0x64,0x62},
+  {0x36,0x49,0x56,0x20,0x50}, {0x00,0x08,0x07,0x03,0x00}, {0x00,0x1C,0x22,0x41,0x00}, {0x00,0x41,0x22,0x1C,0x00}, {0x2A,0x1C,0x7F,0x1C,0x2A}, {0x08,0x08,0x3E,0x08,0x08},
+  {0x00,0x80,0x70,0x30,0x00}, {0x08,0x08,0x08,0x08,0x08}, {0x00,0x00,0x60,0x60,0x00}, {0x20,0x10,0x08,0x04,0x02}, {0x3E,0x51,0x49,0x45,0x3E}, {0x00,0x42,0x7F,0x40,0x00},
+  {0x72,0x49,0x49,0x49,0x46}, {0x21,0x41,0x49,0x4D,0x33}, {0x18,0x14,0x12,0x7F,0x10}, {0x27,0x45,0x45,0x45,0x39}, {0x3C,0x4A,0x49,0x49,0x31}, {0x41,0x21,0x11,0x09,0x07},
+  {0x36,0x49,0x49,0x49,0x36}, {0x46,0x49,0x49,0x29,0x1E}, {0x00,0x00,0x14,0x00,0x00}, {0x00,0x40,0x34,0x00,0x00}, {0x00,0x08,0x14,0x22,0x41}, {0x14,0x14,0x14,0x14,0x14},
+  {0x00,0x41,0x22,0x14,0x08}, {0x02,0x01,0x59,0x09,0x06}, {0x3E,0x41,0x5D,0x59,0x4E}, {0x7C,0x12,0x11,0x12,0x7C}, {0x7F,0x49,0x49,0x49,0x36}, {0x3E,0x41,0x41,0x41,0x22},
+  {0x7F,0x41,0x41,0x41,0x3E}, {0x7F,0x49,0x49,0x49,0x41}, {0x7F,0x09,0x09,0x09,0x01}, {0x3E,0x41,0x41,0x51,0x73}, {0x7F,0x08,0x08,0x08,0x7F}, {0x00,0x41,0x7F,0x41,0x00},
+  {0x20,0x40,0x41,0x3F,0x01}, {0x7F,0x08,0x14,0x22,0x41}, {0x7F,0x40,0x40,0x40,0x40}, {0x7F,0x02,0x1C,0x02,0x7F}, {0x7F,0x04,0x08,0x10,0x7F}, {0x3E,0x41,0x41,0x41,0x3E},
+  {0x7F,0x09,0x09,0x09,0x06}, {0x3E,0x41,0x51,0x21,0x5E}, {0x7F,0x09,0x19,0x29,0x46}, {0x26,0x49,0x49,0x49,0x32}, {0x03,0x01,0x7F,0x01,0x03}, {0x3F,0x40,0x40,0x40,0x3F},
+  {0x1F,0x20,0x40,0x20,0x1F}, {0x3F,0x40,0x38,0x40,0x3F}, {0x63,0x14,0x08,0x14,0x63}, {0x03,0x04,0x78,0x04,0x03}, {0x61,0x59,0x49,0x4D,0x43}, {0x00,0x7F,0x41,0x41,0x41},
+  {0x02,0x04,0x08,0x10,0x20}, {0x00,0x41,0x41,0x41,0x7F}, {0x04,0x02,0x01,0x02,0x04}, {0x40,0x40,0x40,0x40,0x40}, {0x00,0x03,0x07,0x08,0x00}, {0x20,0x54,0x54,0x78,0x40},
+  {0x7F,0x28,0x44,0x44,0x38}, {0x38,0x44,0x44,0x44,0x28}, {0x38,0x44,0x44,0x28,0x7F}, {0x38,0x54,0x54,0x54,0x18}, {0x00,0x08,0x7E,0x09,0x02}, {0x18,0xA4,0xA4,0x9C,0x78},
+  {0x7F,0x08,0x04,0x04,0x78}, {0x00,0x44,0x7D,0x40,0x00}, {0x20,0x40,0x40,0x3D,0x00}, {0x7F,0x10,0x28,0x44,0x00}, {0x00,0x41,0x7F,0x40,0x00}, {0x7C,0x04,0x78,0x04,0x78},
+  {0x7C,0x08,0x04,0x04,0x78}, {0x38,0x44,0x44,0x44,0x38}, {0xFC,0x18,0x24,0x24,0x18}, {0x18,0x24,0x24,0x18,0xFC}, {0x7C,0x08,0x04,0x04,0x08}, {0x48,0x54,0x54,0x54,0x24},
+  {0x04,0x04,0x3F,0x44,0x24}, {0x3C,0x40,0x40,0x20,0x7C}, {0x1C,0x20,0x40,0x20,0x1C}, {0x3C,0x40,0x30,0x40,0x3C}, {0x44,0x28,0x10,0x28,0x44}, {0x4C,0x90,0x90,0x90,0x7C},
+  {0x44,0x64,0x54,0x4C,0x44}, {0x00,0x08,0x36,0x41,0x00}, {0x00,0x00,0x77,0x00,0x00}, {0x00,0x41,0x36,0x08,0x00}, {0x02,0x01,0x02,0x04,0x02},
+};
+
+static bool tx(const uint8_t *b, size_t n) { return i2c_master_transmit(s_dev, b, n, 50) == ESP_OK; }
+
+// Ghi 1 trang (8 điểm cao) = 1 dòng chữ; phần không có chữ được xoá
+static bool page(uint8_t p, const char *s) {
+  uint8_t buf[129] = { 0x40 };   // 0x40 = các byte sau là dữ liệu điểm ảnh
+  for (int i = 0; s && i < 21 && s[i]; i++) {
+    unsigned c = (uint8_t)s[i];
+    if (c < 32 || c > 126) c = '?';
+    memcpy(&buf[1 + i * 6], FONT[c - 32], 5);
+  }
+  const uint8_t window[] = { 0x00, 0x21, 0, 127, 0x22, p, p };   // cột 0..127, đúng trang p
+  return tx(window, sizeof window) && tx(buf, sizeof buf);
+}
+
+bool oled_init(i2c_master_bus_handle_t bus) {
+  if (!bus || i2c_master_probe(bus, 0x3C, 50) != ESP_OK) return false;
+  i2c_device_config_t d = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x3C, .scl_speed_hz = 400000 };
+  if (i2c_master_bus_add_device(bus, &d, &s_dev) != ESP_OK) return false;
+  static const uint8_t INIT[] = { 0x00,   // 0x00 = các byte sau là lệnh
+    0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0x8D, 0x14, 0x20, 0x00, 0xA1, 0xC8,
+    0xDA, 0x12, 0x81, 0xCF, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0x2E, 0xAF };
+  if (!tx(INIT, sizeof INIT)) return false;
+  for (uint8_t p = 0; p < 8; p++) if (!page(p, "")) return false;
+  s_ok = true;
+  return true;
+}
+
+void oled_show(const char *line1, const char *line2) {
+  if (!s_ok) return;
+  page(0, line1);
+  page(2, line2);
+}
+`;
+  const IDF_VL53_H = String.raw`// vl53l0x.h — cảm biến khoảng cách laser VL53L0X qua I2C (địa chỉ 0x29)
+#pragma once
+#include <stdbool.h>
+#include "driver/i2c_master.h"
+bool vl53_init(i2c_master_bus_handle_t bus);   // khởi tạo và bật đo liên tục
+int vl53_distance_cm(void);                    // cm; 999 nếu không đo được
+`;
+  const IDF_VL53_C = String.raw`// vl53l0x.c — bản rút gọn chuyển sang ESP-IDF từ thư viện pololu/vl53l0x-arduino
+// (giấy phép MIT, Copyright (c) 2017-2022 Pololu Corporation), thư viện đó dựa trên API của STMicroelectronics
+// (Copyright (c) 2016 STMicroelectronics International N.V., giấy phép BSD).
+// Khác bản gốc: không đổi timing budget / chu kỳ VCSEL (giữ mặc định của cảm biến), đo back-to-back, không chặn khi đọc.
+#include <stdint.h>
+#include "vl53l0x.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static i2c_master_dev_handle_t s_dev;
+static bool s_ok = false;
+static uint16_t s_mm = 8190;
+static int64_t s_mm_us = 0;
+
+static void wr_multi(uint8_t reg, const uint8_t *src, int n) {   // n <= 6
+  uint8_t b[7] = { reg };
+  for (int i = 0; i < n; i++) b[1 + i] = src[i];
+  i2c_master_transmit(s_dev, b, n + 1, 20);
+}
+static void wr(uint8_t reg, uint8_t v) { wr_multi(reg, &v, 1); }
+static esp_err_t rd_multi(uint8_t reg, uint8_t *dst, int n) { return i2c_master_transmit_receive(s_dev, &reg, 1, dst, n, 20); }
+static uint8_t rd(uint8_t reg) { uint8_t v = 0; rd_multi(reg, &v, 1); return v; }
+
+// Chờ đến khi (thanh ghi & mask) khác 0, tối đa 100 ms
+static bool wait_bits(uint8_t reg, uint8_t mask) {
+  int64_t t0 = esp_timer_get_time();
+  for (;;) {
+    uint8_t v = 0;
+    if (rd_multi(reg, &v, 1) == ESP_OK && (v & mask)) return true;
+    if (esp_timer_get_time() - t0 > 100000) return false;
+    vTaskDelay(1);
+  }
+}
+
+// Số lượng và loại SPAD tham chiếu (lưu sẵn trong cảm biến)
+static bool spad_info(uint8_t *count, bool *aperture) {
+  wr(0x80, 0x01); wr(0xFF, 0x01); wr(0x00, 0x00);
+  wr(0xFF, 0x06); wr(0x83, rd(0x83) | 0x04);
+  wr(0xFF, 0x07); wr(0x81, 0x01);
+  wr(0x80, 0x01);
+  wr(0x94, 0x6B); wr(0x83, 0x00);
+  if (!wait_bits(0x83, 0xFF)) return false;
+  wr(0x83, 0x01);
+  uint8_t tmp = rd(0x92);
+  *count = tmp & 0x7F;
+  *aperture = (tmp >> 7) & 0x01;
+  wr(0x81, 0x00);
+  wr(0xFF, 0x06); wr(0x83, rd(0x83) & ~0x04);
+  wr(0xFF, 0x01); wr(0x00, 0x01);
+  wr(0xFF, 0x00); wr(0x80, 0x00);
+  return true;
+}
+
+static bool ref_calibration(uint8_t vhv_init_byte) {
+  wr(0x00, 0x01 | vhv_init_byte);
+  if (!wait_bits(0x13, 0x07)) return false;
+  wr(0x0B, 0x01);
+  wr(0x00, 0x00);
+  return true;
+}
+
+// DefaultTuningSettings của ST (cặp thanh ghi, giá trị)
+static const uint8_t TUNING[][2] = {
+  {0xFF,0x01},{0x00,0x00},{0xFF,0x00},{0x09,0x00},{0x10,0x00},{0x11,0x00},{0x24,0x01},{0x25,0xFF},{0x75,0x00},
+  {0xFF,0x01},{0x4E,0x2C},{0x48,0x00},{0x30,0x20},
+  {0xFF,0x00},{0x30,0x09},{0x54,0x00},{0x31,0x04},{0x32,0x03},{0x40,0x83},{0x46,0x25},{0x60,0x00},{0x27,0x00},
+  {0x50,0x06},{0x51,0x00},{0x52,0x96},{0x56,0x08},{0x57,0x30},{0x61,0x00},{0x62,0x00},{0x64,0x00},{0x65,0x00},{0x66,0xA0},
+  {0xFF,0x01},{0x22,0x32},{0x47,0x14},{0x49,0xFF},{0x4A,0x00},
+  {0xFF,0x00},{0x7A,0x0A},{0x7B,0x00},{0x78,0x21},
+  {0xFF,0x01},{0x23,0x34},{0x42,0x00},{0x44,0xFF},{0x45,0x26},{0x46,0x05},{0x40,0x40},{0x0E,0x06},{0x20,0x1A},{0x43,0x40},
+  {0xFF,0x00},{0x34,0x03},{0x35,0x44},
+  {0xFF,0x01},{0x31,0x04},{0x4B,0x09},{0x4C,0x05},{0x4D,0x04},
+  {0xFF,0x00},{0x44,0x00},{0x45,0x20},{0x47,0x08},{0x48,0x28},{0x67,0x00},{0x70,0x04},{0x71,0x01},{0x72,0xFE},{0x76,0x00},{0x77,0x00},
+  {0xFF,0x01},{0x0D,0x01},{0xFF,0x00},{0x80,0x01},{0x01,0xF8},{0xFF,0x01},{0x8E,0x01},{0x00,0x01},{0xFF,0x00},{0x80,0x00}
+};
+
+bool vl53_init(i2c_master_bus_handle_t bus) {
+  if (!bus || i2c_master_probe(bus, 0x29, 50) != ESP_OK) return false;
+  i2c_device_config_t d = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x29, .scl_speed_hz = 400000 };
+  if (i2c_master_bus_add_device(bus, &d, &s_dev) != ESP_OK) return false;
+  if (rd(0xC0) != 0xEE) return false;   // mã model
+
+  wr(0x89, rd(0x89) | 0x01);            // mức I/O 2V8
+  wr(0x88, 0x00);
+  wr(0x80, 0x01); wr(0xFF, 0x01); wr(0x00, 0x00);
+  uint8_t stop_variable = rd(0x91);
+  wr(0x00, 0x01); wr(0xFF, 0x00); wr(0x80, 0x00);
+  wr(0x60, rd(0x60) | 0x12);            // tắt kiểm tra giới hạn MSRC và pre-range
+  const uint8_t limit[2] = { 0x00, 0x20 };
+  wr_multi(0x44, limit, 2);             // ngưỡng tín hiệu 0,25 MCPS (định dạng 9.7)
+  wr(0x01, 0xFF);
+
+  uint8_t count, map[6];
+  bool aperture;
+  if (!spad_info(&count, &aperture)) return false;
+  if (rd_multi(0xB0, map, 6) != ESP_OK) return false;
+  wr(0xFF, 0x01); wr(0x4F, 0x00); wr(0x4E, 0x2C); wr(0xFF, 0x00); wr(0xB6, 0xB4);
+  uint8_t first = aperture ? 12 : 0, enabled = 0;
+  for (int i = 0; i < 48; i++) {
+    if (i < first || enabled == count) map[i / 8] &= ~(1 << (i % 8));
+    else if ((map[i / 8] >> (i % 8)) & 0x01) enabled++;
+  }
+  wr_multi(0xB0, map, 6);
+
+  for (size_t i = 0; i < sizeof TUNING / sizeof TUNING[0]; i++) wr(TUNING[i][0], TUNING[i][1]);
+
+  wr(0x0A, 0x04);                       // báo ngắt khi có mẫu mới
+  wr(0x84, rd(0x84) & ~0x10);
+  wr(0x0B, 0x01);
+  wr(0x01, 0xE8);                       // tắt MSRC và TCC
+
+  wr(0x01, 0x01); if (!ref_calibration(0x40)) return false;
+  wr(0x01, 0x02); if (!ref_calibration(0x00)) return false;
+  wr(0x01, 0xE8);
+
+  // đo liên tục back-to-back
+  wr(0x80, 0x01); wr(0xFF, 0x01); wr(0x00, 0x00); wr(0x91, stop_variable); wr(0x00, 0x01); wr(0xFF, 0x00); wr(0x80, 0x00);
+  wr(0x00, 0x02);
+  s_ok = true;
+  return true;
+}
+
+int vl53_distance_cm(void) {
+  if (!s_ok) return 999;
+  uint8_t st = 0, b[2];
+  // có mẫu mới thì đọc; chưa có thì dùng mẫu trước (không chặn vòng điều khiển)
+  if (rd_multi(0x13, &st, 1) == ESP_OK && (st & 0x07) && rd_multi(0x1E, b, 2) == ESP_OK) {
+    s_mm = (uint16_t)(b[0] << 8 | b[1]);
+    s_mm_us = esp_timer_get_time();
+    wr(0x0B, 0x01);
+  }
+  if (esp_timer_get_time() - s_mm_us > 200000 || s_mm >= 8000) return 999;   // quá 200 ms không có mẫu mới
+  return s_mm / 10;
+}
+`;
+
   function espidf(n, pt) {
     const files = {}, warn = [];
     let link = n.link;
-    if (link === 'bt') { link = 'wifi'; warn.push('Bản ESP-IDF chưa kèm BLE (code BLE trong IDF dài) — dùng WiFi web joystick. Cần Bluetooth thì chọn kiểu Arduino.'); }
-    if (link === 'rf') { link = 'espnow'; warn.push('ESP-IDF không có thư viện nRF24 sẵn — đổi sang ESP-NOW (không cần thêm module RF).'); }
+    if (link === 'bt' && n.chip === 'ESP32-S2') { link = 'wifi'; warn.push('ESP32-S2 không có Bluetooth/BLE — đổi sang điều khiển WiFi.'); }
+    if (link === 'bt' && n.chip === 'ESP32') warn.push('Bản ESP-IDF dùng BLE (không phải Bluetooth Classic như bản Arduino) — trong app chọn chế độ BLE.');
+    if (link === 'rf' && ['SPI_SCK', 'SPI_MISO', 'SPI_MOSI', 'nrf_CS', 'nrf_CE'].some(r => !pt.has(r))) warn.push('Thiếu chân SPI / nrf_CE / nrf_CS trong sơ đồ chân — nRF24 sẽ không chạy.');
     driverWarn(n, warn);
-    if (n.add.display) warn.push('Bản ESP-IDF chưa có code OLED — trạng thái in ra log.');
     const rc = n.type === 'rc', A = Object.assign({}, n.add), mode = drvMode(n.driver);
-    if (A.obstacle && n.obstacle === 'VL53') { A.obstacle = false; warn.push('Bản ESP-IDF chưa có code VL53L0X (cần driver ST API) — bỏ tránh vật cản. Cần thì chọn kiểu Arduino.'); }
+    const wifi = link === 'wifi' || link === 'espnow';
+    const vl53 = A.obstacle && n.obstacle === 'VL53', sonar = A.obstacle && !vl53;
+    const needI2c = A.imu || A.power || A.display || vl53;
+    const [sdaDef, sclDef] = { 'ESP32': [21, 22], 'ESP32-C6': [6, 7] }[n.chip] || [8, 9];   // mặc định theo chip, giống pins.js
     if (A.line && n.lineAnalog) warn.push('Bản ESP-IDF đọc thanh dò line analog như ngõ logic (gpio_get_level) — đủ cho vạch tương phản cao; muốn đọc mức ADC thì dùng adc_oneshot.');
     if (A.imu && !/MPU|6050|6500|9250/.test(n.imuIc)) warn.push(`IMU ${n.imuIc} khác MPU6050 — code đọc thanh ghi kiểu MPU6050, phải đổi.`);
     const sides = rc ? ['L'] : ['L', 'R'];
     const phys = sd => [sd, sd + '2'].filter(x => x === sd || pt.has('motor' + x + '_IN1') || pt.has('motor' + x + '_PWM'));
     files['include/pins.h'] = pinsH(pt, n);
     files['CMakeLists.txt'] = `cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(${n.name.replace(/[^a-zA-Z0-9_-]/g, '_')})\n`;
-    files['src/CMakeLists.txt'] = 'idf_component_register(SRCS "main.c" INCLUDE_DIRS "../include")\n';
-    files['sdkconfig.defaults'] = 'CONFIG_ESP_TASK_WDT_EN=y\nCONFIG_ESP_TASK_WDT_INIT=y\nCONFIG_ESP_TASK_WDT_TIMEOUT_S=2\nCONFIG_ESP_TASK_WDT_PANIC=y\nCONFIG_FREERTOS_HZ=1000\n' + (/C3|C6|S3/.test(n.chip) ? 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y\n' : '');   // log qua USB, không chiếm UART0
+    const srcs = ['main.c'];
+    const driverFile = (name, h, c) => { files[`src/${name}.h`] = h; files[`src/${name}.c`] = c; srcs.push(name + '.c'); };
+    if (link === 'bt') driverFile('ble_uart', IDF_BLE_H, IDF_BLE_C);
+    if (link === 'rf') driverFile('nrf24', IDF_NRF_H, IDF_NRF_C);
+    if (A.display) driverFile('oled', IDF_OLED_H, IDF_OLED_C);
+    if (vl53) driverFile('vl53l0x', IDF_VL53_H, IDF_VL53_C);
+    files['src/CMakeLists.txt'] = `idf_component_register(SRCS ${srcs.map(s => `"${s}"`).join(' ')} INCLUDE_DIRS "." "../include")\n`;
+    files['sdkconfig.defaults'] = 'CONFIG_ESP_TASK_WDT_EN=y\nCONFIG_ESP_TASK_WDT_INIT=y\nCONFIG_ESP_TASK_WDT_TIMEOUT_S=2\nCONFIG_ESP_TASK_WDT_PANIC=y\nCONFIG_FREERTOS_HZ=1000\n' + (/C3|C6|S3/.test(n.chip) ? 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y\n' : '')   // log qua USB, không chiếm UART0
+      + (link === 'bt' ? 'CONFIG_BT_ENABLED=y\nCONFIG_BT_NIMBLE_ENABLED=y\nCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1\n' + (n.chip === 'ESP32' ? 'CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y\n' : '') : '');
 
     // LEDC channel allocation
     const ch = []; // macro chân PWM theo thứ tự kênh LEDC
@@ -611,7 +1015,7 @@ ${softStart(A, false)}  if (estop) motorStop();   // EN/IN về mức thấp nga
     const maxCh = /C3|C6/.test(n.chip) ? 6 : 8;
     if (ch.length + (rc ? 1 : 0) > maxCh) warn.push(`Cần ${ch.length + (rc ? 1 : 0)} kênh LEDC nhưng ${n.chip} chỉ có ${maxCh} — ledc_channel_config() báo lỗi và ESP_ERROR_CHECK sẽ abort lúc khởi động. Giảm số motor/servo hoặc đổi sang ESP32/S2/S3.`);
     let c = `// main.c — xe ${n.type} trên ESP-IDF 5.x (${n.chip}, driver ${n.driver}, điều khiển ${link})
-// Cấu trúc: task_control (50 Hz) đọc lệnh + cảm biến → motor; ${link === 'wifi' ? 'esp_http_server' : 'ESP-NOW callback'} cập nhật lệnh.
+// Cấu trúc: task_control (50 Hz) đọc lệnh + cảm biến → motor; ${{ wifi: 'esp_http_server', espnow: 'ESP-NOW callback', bt: 'BLE UART (ble_uart.c)', rf: 'task_control hỏi nRF24 (nrf24.c)' }[link]} cập nhật lệnh.
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -622,17 +1026,13 @@ ${softStart(A, false)}  if (estop) motorStop();   // EN/IN về mức thấp nga
 #include "esp_task_wdt.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
-#include "esp_wifi.h"
-#include "esp_event.h"
-#include "esp_netif.h"
-#include "driver/gpio.h"
+${wifi ? '#include "esp_wifi.h"\n#include "esp_event.h"\n#include "esp_netif.h"\n' : ''}#include "driver/gpio.h"
 #include "driver/ledc.h"
-${link === 'espnow' ? '#include "esp_now.h"\n' : '#include "esp_http_server.h"\n'}${A.can && pt.has('CAN_TX') ? '#include "driver/twai.h"\n' : ''}${(A.imu || A.power) ? '#include "driver/i2c.h"\n' : ''}#include "pins.h"
+${{ wifi: '#include "esp_http_server.h"\n', espnow: '#include "esp_now.h"\n', bt: '#include "ble_uart.h"\n', rf: '#include "nrf24.h"\n' }[link]}${A.can && pt.has('CAN_TX') ? '#include "driver/twai.h"\n' : ''}${needI2c ? '#include "driver/i2c_master.h"\n' : ''}${A.display ? '#include "oled.h"\n' : ''}${vl53 ? '#include "vl53l0x.h"\n' : ''}#include "pins.h"
 
 static const char *TAG = "xe";
 #define FAILSAFE_US (500 * 1000)
-#define WIFI_AP_PASS "12345678"   // mật khẩu WiFi AP — ĐỔI trước khi dùng thật (>= 8 ký tự)
-#define MAX_PWM ${n.maxPwm}   // ${n.maxPwm < 255 ? 'đã giới hạn vì pin đầy cao hơn điện áp motor' : 'dùng hết dải'}
+${link === 'wifi' ? '#define WIFI_AP_PASS "12345678"   // mật khẩu WiFi AP — ĐỔI trước khi dùng thật (>= 8 ký tự)\n' : ''}#define MAX_PWM ${n.maxPwm}   // ${n.maxPwm < 255 ? 'đã giới hạn vì pin đầy cao hơn điện áp motor' : 'dùng hết dải'}
 #define RAMP_STEP 24   // khởi động mềm: ga đổi tối đa 24/20 ms (~0,2 s lên hết ga)
 
 typedef struct __attribute__((packed)) { int8_t x; int8_t y; uint8_t buttons; } cmd_t;
@@ -682,7 +1082,10 @@ ${sides.map((sd, i) => phys(sd).map(ps => {
 }
 `;
     // link
-    c += `
+    if (link === 'wifi' || link === 'bt') c += `
+static int clamp127(int v) { return v > 127 ? 127 : (v < -127 ? -127 : v); }
+`;
+    if (wifi) c += `
 // ---------- WiFi chung ----------
 static void wifi_base(wifi_mode_t mode) {
   ESP_ERROR_CHECK(esp_netif_init());
@@ -707,13 +1110,12 @@ static void link_init(void) {
   ESP_LOGI(TAG, "ESP-NOW san sang, MAC xe = %02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 `;
-    else c += `
+    if (link === 'wifi') c += `
 // ---------- WiFi AP + web joystick: kết nối "XE-ESP32" / 12345678, mở http://192.168.4.1 ----------
 static const char PAGE[] = "<!doctype html><meta name=viewport content='width=device-width'><body style='background:#111;color:#eee;text-align:center'>"
   "<h3>XE ESP32</h3><input id=x type=range min=-127 max=127 value=0 style='width:80%'><br>re<br><input id=y type=range min=-127 max=127 value=0 style='width:80%'><br>ga"
   "<script>setInterval(()=>fetch('/cmd?x='+x.value+'&y='+y.value),80);"
   "for(const e of [x,y])e.onpointerup=e.onpointercancel=()=>e.value=0</script>";
-static int clamp127(int v) { return v > 127 ? 127 : (v < -127 ? -127 : v); }
 static esp_err_t h_root(httpd_req_t *r) { return httpd_resp_send(r, PAGE, HTTPD_RESP_USE_STRLEN); }
 static esp_err_t h_cmd(httpd_req_t *r) {
   char q[48], v[8];
@@ -738,6 +1140,32 @@ static void link_init(void) {
   ESP_LOGI(TAG, "WiFi AP XE-ESP32 san sang");
 }
 `;
+    if (link === 'bt') c += `
+// ---------- BLE UART: mỗi dòng "x,y,nut" (vd "0,100,0") ----------
+static void on_line(const char *s) {
+  const char *a = strchr(s, ',');
+  if (!a) return;
+  const char *b = strchr(a + 1, ',');
+  s_cmd.x = clamp127(atoi(s));
+  s_cmd.y = clamp127(atoi(a + 1));
+  s_cmd.buttons = b ? atoi(b + 1) : 0;
+  s_last_cmd_us = esp_timer_get_time();
+}
+static void link_init(void) { ble_uart_init(on_line); }
+`;
+    if (link === 'rf') c += `
+// ---------- nRF24L01: địa chỉ "XE001", gói 3 byte x,y,nút ----------
+static void link_init(void) {
+  static const uint8_t ADDR[5] = { 'X', 'E', '0', '0', '1' };
+  if (!nrf24_init(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_NRF_CS, PIN_NRF_CE, ADDR, sizeof(cmd_t)))
+    ESP_LOGE(TAG, "nRF24 khong tra loi - kiem tra day va nguon 3.3V (nen co tu 10uF)");
+  else ESP_LOGI(TAG, "nRF24 san sang");
+}
+static void link_poll(void) {
+  uint8_t b[sizeof(cmd_t)];
+  for (int i = 0; i < 8 && nrf24_read(b); i++) { memcpy((void *)&s_cmd, b, sizeof(cmd_t)); s_last_cmd_us = esp_timer_get_time(); }
+}
+`;
     // sensors
     let sinit = '';
     if (A.line) {
@@ -752,7 +1180,43 @@ static int line_error(int *lost) {
 `;
       sinit += '  for (int i = 0; i < LINE_COUNT; i++) { gpio_reset_pin(LINE_PINS[i]); gpio_set_direction(LINE_PINS[i], GPIO_MODE_INPUT); }\n';
     }
-    if (A.obstacle) {
+    if (needI2c) {
+      c += `
+// ---------- I2C (driver/i2c_master.h) ----------
+static i2c_master_bus_handle_t s_i2c;
+static void i2c_init(void) {
+  i2c_master_bus_config_t c = { .i2c_port = I2C_NUM_0, .sda_io_num = ${pt.has('I2C_SDA') ? 'PIN_I2C_SDA' : sdaDef}, .scl_io_num = ${pt.has('I2C_SCL') ? 'PIN_I2C_SCL' : sclDef},
+                                .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true };
+  if (i2c_new_master_bus(&c, &s_i2c) != ESP_OK) { s_i2c = NULL; ESP_LOGE(TAG, "I2C khoi tao loi"); }
+}
+`;
+      sinit += '  i2c_init();\n';
+      if (A.imu || A.power) c += `static i2c_master_dev_handle_t i2c_add(uint8_t addr) {
+  i2c_device_config_t d = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = addr, .scl_speed_hz = 400000 };
+  i2c_master_dev_handle_t h = NULL;
+  if (s_i2c) i2c_master_bus_add_device(s_i2c, &d, &h);
+  return h;
+}
+static esp_err_t i2c_rd(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *buf, size_t n) {
+  if (!dev) return ESP_FAIL;
+  return i2c_master_transmit_receive(dev, &reg, 1, buf, n, 20);
+}
+`;
+      if (A.imu) {
+        c += 'static i2c_master_dev_handle_t s_imu;\nstatic float imu_gz(void) { uint8_t b[2]; if (i2c_rd(s_imu, 0x47, b, 2) != ESP_OK) return 0; return (int16_t)(b[0] << 8 | b[1]) / 131.0f; }\n';
+        sinit += '  s_imu = i2c_add(0x68);\n  if (s_imu) { const uint8_t w[2] = {0x6B, 0}; i2c_master_transmit(s_imu, w, 2, 20); }   // đánh thức MPU6050\n';
+      }
+      if (A.power) {
+        c += `static i2c_master_dev_handle_t s_ina;
+static int16_t ina_rd(uint8_t reg) { uint8_t b[2]; if (i2c_rd(s_ina, reg, b, 2) != ESP_OK) return 0; return (int16_t)(b[0] << 8 | b[1]); }
+static float bat_volt(void) { return ${inaVolt(n, 'ina_rd')}; }   // ${inaName(n)}
+`;
+        sinit += '  s_ina = i2c_add(0x40);\n';
+      }
+      if (A.display) sinit += '  if (!oled_init(s_i2c)) ESP_LOGW(TAG, "Khong thay OLED 0x3C (kiem tra day I2C)");\n';
+    }
+    if (vl53) sinit += '  if (!vl53_init(s_i2c)) ESP_LOGW(TAG, "Khong thay VL53L0X (kiem tra day I2C)");\n';
+    if (sonar) {
       c += `
 // ---------- HC-SR04 (ECHO 5V → chia áp!) ----------
 static int distance_cm(void) {
@@ -784,24 +1248,6 @@ __attribute__((unused)) static float pid_step(pid_t_ *p, float target, float now
 `;
       sinit += '  gpio_install_isr_service(0);\n' + es.map(sd => `  { gpio_config_t g = { .pin_bit_mask = (1ULL << PIN_ENC${sd}_A) | (1ULL << PIN_ENC${sd}_B), .mode = GPIO_MODE_INPUT, .pull_up_en = 1, .intr_type = GPIO_INTR_DISABLE };
     gpio_config(&g); gpio_set_intr_type(PIN_ENC${sd}_A, GPIO_INTR_POSEDGE); gpio_isr_handler_add(PIN_ENC${sd}_A, isr_${sd}, NULL); }\n`).join('');
-    }
-    if (A.imu || A.power) {
-      c += `
-// ---------- I2C (driver cũ driver/i2c.h — IDF 5 vẫn chạy, có cảnh báo deprecated) ----------
-static void i2c_init(void) {
-  i2c_config_t c = { .mode = I2C_MODE_MASTER, .sda_io_num = ${pt.has('I2C_SDA') ? 'PIN_I2C_SDA' : '21'}, .scl_io_num = ${pt.has('I2C_SCL') ? 'PIN_I2C_SCL' : '22'},
-                     .sda_pullup_en = 1, .scl_pullup_en = 1, .master.clk_speed = 400000 };
-  i2c_param_config(I2C_NUM_0, &c); i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);
-}
-static esp_err_t i2c_rd(uint8_t addr, uint8_t reg, uint8_t *buf, size_t n) {
-  return i2c_master_write_read_device(I2C_NUM_0, addr, &reg, 1, buf, n, pdMS_TO_TICKS(20));
-}
-`;
-      sinit += '  i2c_init();\n';
-      if (A.imu) { c += 'static float imu_gz(void) { uint8_t b[2]; if (i2c_rd(0x68, 0x47, b, 2) != ESP_OK) return 0; return (int16_t)(b[0] << 8 | b[1]) / 131.0f; }\n'; sinit += '  { uint8_t w[2] = {0x6B, 0}; i2c_master_write_to_device(I2C_NUM_0, 0x68, w, 2, pdMS_TO_TICKS(20)); }\n'; }
-      if (A.power) c += `static int16_t ina_rd(uint8_t reg) { uint8_t b[2]; if (i2c_rd(0x40, reg, b, 2) != ESP_OK) return 0; return (int16_t)(b[0] << 8 | b[1]); }
-static float bat_volt(void) { return ${inaVolt(n, 'ina_rd')}; }   // ${inaName(n)}
-`;
     }
     const canOn = A.can && pt.has('CAN_TX');
     if (A.can && !canOn) warn.push('Thiếu chân CAN_TX/CAN_RX — bỏ phần CAN.');
@@ -835,12 +1281,12 @@ ${A.obstacle ? '  int dist = 999;\n' : ''}  int k = 0, cur_l = 0${rc ? '' : ', c
   esp_task_wdt_add(NULL);   // đăng ký watchdog (task tạo SAU khi WiFi/link init xong); treo >2 s → panic/reset
   for (;;) {
     esp_task_wdt_reset();
-    int x = s_cmd.x, y = s_cmd.y;
+${link === 'rf' ? '    link_poll();\n' : ''}    int x = s_cmd.x, y = s_cmd.y;
     int alive = esp_timer_get_time() - s_last_cmd_us < FAILSAFE_US;
 ${A.line ? `    if (alive && (s_cmd.buttons & 1)) { int lost; int e = line_error(&lost); x = lost ? 0 : e * 9 / 10; y = lost ? 0 : 70; }
 ` : ''}    int estop = !alive;   // dừng khẩn: ga = 0 ngay, không ramp
     if (!alive) { x = 0; y = 0; }
-${A.obstacle ? '    if (k % 3 == 0) dist = distance_cm();\n    if (y > 0 && dist < 15) { y = 0; estop = 1; }\n' : ''}${rc ? `    int left = y * 2, right = left;
+${A.obstacle ? `    if (k % 3 == 0) dist = ${vl53 ? 'vl53_distance_cm' : 'distance_cm'}();\n    if (y > 0 && dist < 15) { y = 0; estop = 1; }\n` : ''}${rc ? `    int left = y * 2, right = left;
 ` : `    int left = (y + x) * 2, right = (y - x) * 2;
 `}    // khởi động mềm (riêng dừng khẩn thì cắt ngay)
     cur_l += left > cur_l + RAMP_STEP ? RAMP_STEP : (left < cur_l - RAMP_STEP ? -RAMP_STEP : left - cur_l);
@@ -850,7 +1296,11 @@ ${rc ? `    motor_set(0, cur_l);
 ` : `    motor_set(0, cur_l); motor_set(1, cur_r);
 `}    if (++k % 10 == 0) {
 ${A.power ? '      float v = bat_volt();\n' : ''}      ESP_LOGI(TAG, "%s x=%d y=%d L=%d R=%d${A.power ? ' pin=%.2fV' : ''}", alive ? "OK" : "MAT LENH", x, y, left, right${A.power ? ', v' : ''});
-${canOn ? `      can_status(left, right, ${A.power ? '(uint16_t)(v * 1000)' : '0'});\n` : ''}${A.imu ? '      ESP_LOGI(TAG, "gz=%.1f do/s", imu_gz());\n' : ''}    }
+${canOn ? `      can_status(left, right, ${A.power ? '(uint16_t)(v * 1000)' : '0'});\n` : ''}${A.imu ? '      ESP_LOGI(TAG, "gz=%.1f do/s", imu_gz());\n' : ''}${A.display ? `      char a[40], b[40];
+      snprintf(a, sizeof a, "%s x=%d y=%d", alive ? "OK" : "MAT LENH", x, y);
+      snprintf(b, sizeof b, ${A.power ? '"Pin %.2fV", v' : '"L=%d R=%d", left, right'});
+      oled_show(a, b);
+` : ''}    }
     vTaskDelayUntil(&last, pdMS_TO_TICKS(20));
   }
 }
@@ -860,7 +1310,7 @@ void app_main(void) {
   if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) { nvs_flash_erase(); nvs_flash_init(); }
   motor_init();
 ${rc ? '  servo_us(1500);\n' : ''}${sinit}  link_init();
-  xTaskCreate(task_control, "control", 4096, NULL, 5, NULL);
+  xTaskCreate(task_control, "control", 6144, NULL, 5, NULL);
   ESP_LOGI(TAG, "Xe san sang");
 }
 `;
@@ -938,7 +1388,7 @@ void loop() {
   // ---------- README ----------
   function readme(n, pt, style, warn, libs, link) {
     const rows = Object.keys(pt.P).map(r => { const p = pt.P[r]; return `| ${r} | GPIO${p.gpio} | ${p.dir || ''} | ${p.note || ''} |`; }).join('\n');
-    const linkTxt = { bt: n.chip === 'ESP32' ? 'Bluetooth Classic (app "Serial Bluetooth Terminal", gửi `x,y,nut` + xuống dòng, vd `0,100,0`)' : 'BLE UART (app "Serial Bluetooth Terminal" chế độ BLE hoặc nRF Connect, gửi `x,y,nut`)', wifi: 'WiFi: điện thoại kết nối mạng `XE-ESP32` (mật khẩu `12345678`) rồi mở http://192.168.4.1', espnow: 'ESP-NOW với tay cầm trong thư mục `tay-cam/`', rf: 'nRF24L01 (địa chỉ "XE001", gói 3 byte x,y,nút)' }[link];
+    const linkTxt = { bt: n.chip === 'ESP32' && style !== 'espidf' ? 'Bluetooth Classic (app "Serial Bluetooth Terminal", gửi `x,y,nut` + xuống dòng, vd `0,100,0`)' : 'BLE UART (app "Serial Bluetooth Terminal" chế độ BLE hoặc nRF Connect, gửi `x,y,nut`)', wifi: 'WiFi: điện thoại kết nối mạng `XE-ESP32` (mật khẩu `12345678`) rồi mở http://192.168.4.1', espnow: 'ESP-NOW với tay cầm trong thư mục `tay-cam/`', rf: 'nRF24L01 (địa chỉ "XE001", gói 3 byte x,y,nút)' }[link];
     return `# ${n.name} — code sinh tự động
 
 - Chip: **${n.chip}** · Driver: **${n.driver}** · Kiểu xe: **${n.type}** · Kiểu code: **${style === 'espidf' ? 'ESP-IDF 5.x' : 'Arduino (core 3.x)'}**

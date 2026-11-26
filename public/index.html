@@ -7,6 +7,7 @@
 <title>AE Lab – Chọn linh kiện xe ESP32</title>
 <link rel="icon" href="logo.jpg" type="image/jpeg">
 <link rel="apple-touch-icon" href="logo.jpg">
+<link rel="preload" href="data.json" as="fetch" type="application/json" crossorigin="anonymous">
 <script>
 /* Intro chỉ hiện 1 lần mỗi phiên (sessionStorage); lỗi storage thì vẫn hiện bình thường */
 (function () {
@@ -71,12 +72,14 @@ header{background:linear-gradient(135deg,#0c2250,#0f2a5c 55%,#173a7a);color:#fff
 .brand .club{font-size:12.5px;color:#c3d3f5;margin:0;line-height:1.3;letter-spacing:.02em}
 header h1{font-size:clamp(19px,3.4vw,28px);font-weight:700;text-wrap:balance;margin:2px 0 0}
 header p.lead{margin:10px auto 0;color:#c3d3f5;font-size:14px;max-width:1320px}
-@media(max-width:600px){header p.lead{display:none}.brand img{width:44px;height:44px}.brand .club{font-size:11.5px}}
+@media(max-width:600px){header p.lead{display:none}.brand img{width:44px;height:44px}.brand .club{font-size:12px}}
 .about{max-width:1320px;margin:12px auto 0;padding:0 max(5vw,16px)}
 .about details{margin:0;background:var(--surface)}
 
 /* ---------- Layout ---------- */
-td.gp{font-family:var(--mono);font-weight:600;white-space:nowrap}
+td.gp{font-family:var(--mono);font-weight:600}
+/* nhãn bus/chân dài (vd nhiều IC chung I2C) phải xuống dòng, nếu không điện thoại bị tràn ngang */
+.pins td{overflow-wrap:anywhere}
 main{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;padding:20px max(5vw,16px) 96px;max-width:1320px;margin:auto}
 @media(min-width:1024px){main{grid-template-columns:minmax(320px,380px) minmax(0,1fr);gap:28px;padding-top:24px}
   form{position:sticky;top:16px;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;padding:2px 6px 2px 2px;margin:-2px;scrollbar-width:thin}}
@@ -137,25 +140,34 @@ tbody tr:hover td{background:color-mix(in srgb,var(--soft) 45%,transparent)}
 td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:nth-child(n+3){text-align:right}
 table.pins th:nth-child(n+3){text-align:left}
-td .why{display:block;font-size:13px;color:var(--mut);line-height:1.4;margin-top:2px}
-td select{min-height:42px;font-size:14px;margin-top:8px;max-width:520px;background-color:var(--surface)}
-td a{color:var(--link);font-weight:600;text-underline-offset:2px}
+td .why{display:block;font-size:13px;color:var(--mut);line-height:1.4;margin-top:2px;overflow-wrap:anywhere}
+td select{min-height:44px;font-size:14px;margin-top:8px;max-width:520px;background-color:var(--surface)}
+td a{padding:5px 0;color:var(--link);font-weight:600;text-underline-offset:2px}
 td b{font-weight:700}
 .bom td:nth-child(5){font-weight:700}
+/* tiêu đề dài được xuống dòng, nếu không cột "Thành tiền" bị che ở màn hình 601–1100px */
+.bom th:nth-child(-n+2){white-space:normal}
+.bom td:nth-child(2){overflow-wrap:anywhere}.bom td:nth-child(2) .tag{white-space:normal}
+@media(min-width:601px) and (max-width:1100px){.bom th,.bom td{padding-left:8px;padding-right:8px}}
 .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--ink);margin:2px 0 0 6px;white-space:nowrap}
 .warn{list-style:none;padding:0;margin:0;display:grid;gap:8px}
 .warn li{border-left:4px solid var(--coral);background:var(--surface);padding:10px 14px;border-radius:0 10px 10px 0;font-size:15px;box-shadow:var(--shadow)}
-details{border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;margin-top:20px;background:var(--surface)}
-summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+details{border:1px solid var(--line);border-radius:var(--r);padding:6px 16px;margin-top:20px;background:var(--surface)}
+details[open]{padding-bottom:12px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .calc dt{font-weight:700;margin-top:12px}.calc dd{margin:2px 0 0;font-size:15px;color:var(--mut)}
 .step3{opacity:.7}
 .note{font-size:13px;color:var(--mut);margin:8px 0}
 .empty{padding:28px;border:1px dashed var(--line);border-radius:var(--r);color:var(--mut);text-align:center;background:var(--surface)}
+.empty button{margin-top:12px}
+input[aria-invalid=true]{border-color:var(--coral);box-shadow:0 0 0 1px var(--coral)}
+.fnote{margin:0;color:var(--ink);border-left:4px solid var(--coral);padding-left:10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
 @media(max-width:480px){.acts button{flex:1 1 100%}}
 textarea{font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);width:100%;resize:vertical}
 #shareBox{width:100%;min-height:160px;font:14px/1.45 var(--mono);padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
-label.own{display:inline-flex;align-items:center;gap:8px;margin-top:8px;min-height:36px;color:var(--ink);font-size:14px;cursor:pointer}
+label.own{display:inline-flex;align-items:center;gap:8px;margin-top:4px;min-height:44px;color:var(--ink);font-size:14px;cursor:pointer}
 label.own input{width:20px;height:20px;min-height:0;padding:0;margin:0;accent-color:var(--coral)}
 tr.owned td:not(:first-child){opacity:.5}
 @media(prefers-reduced-motion:no-preference){@keyframes flash{from{box-shadow:0 0 0 3px var(--coral)}to{box-shadow:0 0 0 3px transparent}}.flash{animation:flash 1.8s ease-out}.kpi b{transition:color .3s}}
@@ -177,19 +189,23 @@ tr.owned td:not(:first-child){opacity:.5}
 .ailog .m button{margin-top:6px}
 .aichips{display:flex;gap:6px;overflow-x:auto;padding:0 12px 8px;scrollbar-width:thin}
 .aichips button{white-space:nowrap;min-height:36px;font-size:13px;border-radius:999px;flex:none}
+@media(pointer:coarse){.aichips button{min-height:44px}}
+.aipanel:focus{outline:none}
 .aiform{display:flex;gap:8px;padding:8px 12px 12px;border-top:1px solid var(--line)}
 .aiform textarea{min-height:44px;resize:none}
 
 /* ---------- Thanh tổng tiền cố định (tablet/điện thoại) ---------- */
 .bar{display:none}
 @media(max-width:1023px){
-  .bar{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px max(4vw,12px) calc(8px + env(safe-area-inset-bottom));background:var(--deep);color:#fff;box-shadow:0 -2px 12px rgb(0 0 0/.3);transition:transform .2s}
+  .bar{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px max(4vw,12px) calc(8px + env(safe-area-inset-bottom));background:var(--deep);color:#fff;box-shadow:0 -2px 12px rgb(0 0 0/.3);transition:transform .2s,visibility .2s}
   .bar span{font-size:14px;color:#c3d3f5}
   .bar b{font-size:20px;margin-left:4px;white-space:nowrap;color:#fff;font-variant-numeric:tabular-nums}
   .bar button{background:#fff;color:#0f2a5c;border-color:#fff;font-weight:700;white-space:nowrap}
   .bar button:hover:not(:disabled){background:var(--soft)}
-  .bar.hide{transform:translateY(120%)}
-  .aibtn{bottom:calc(72px + env(safe-area-inset-bottom))}
+  .bar.hide{transform:translateY(120%);visibility:hidden}
+  .aibtn{bottom:calc(72px + env(safe-area-inset-bottom));transition:bottom .2s}
+  /* thanh tổng tiền ẩn thì nút AI hạ xuống, bớt che nội dung cuối trang */
+  .bar.hide ~ .aibtn{bottom:max(16px,env(safe-area-inset-bottom))}
   .aipanel{bottom:calc(72px + env(safe-area-inset-bottom))}
 }
 @media(max-width:600px){
@@ -217,7 +233,7 @@ tr.owned td:not(:first-child){opacity:.5}
   .bom td[data-l="Đơn giá"]{text-align:center}
   td select{max-width:none}
   /* Bảng chân: mỗi dòng là một thẻ nhỏ, nhãn bên trái */
-  .pins tr{grid-template-columns:1fr}
+  .pins tr{grid-template-columns:minmax(0,1fr)}
   .pins td{display:grid;grid-template-columns:6.2em minmax(0,1fr);gap:8px}
   .pins td::before{content:attr(data-l);color:var(--mut);font-size:12.5px}
   .pins td[data-l="Linh kiện"]{font-weight:700}
@@ -264,13 +280,13 @@ tr.owned td:not(:first-child){opacity:.5}
 </details></div>
 <main>
 <form id="f" autocomplete="off">
-  <div class="presets" aria-label="Mẫu có sẵn">
+  <div class="presets" role="group" aria-label="Mẫu có sẵn">
     <button type="button" data-p="line">Xe dò line 2WD</button>
     <button type="button" data-p="rc">Xe RC lái servo</button>
     <button type="button" data-p="4wd">Xe 4WD địa hình</button>
   </div>
   <fieldset><legend>Bước 1 · Kiểu xe</legend>
-    <div class="seg" role="radiogroup">
+    <div class="seg" role="radiogroup" aria-label="Kiểu xe">
       <label><input type="radio" name="type" value="diff2" checked>2 bánh vi sai</label>
       <label><input type="radio" name="type" value="diff4">4 bánh vi sai</label>
       <label><input type="radio" name="type" value="rc">RC: servo lái + motor kéo</label>
@@ -285,9 +301,10 @@ tr.owned td:not(:first-child){opacity:.5}
       <label>Điện áp motor ưu tiên (V)<select id="vmotor"><option value="">Tự chọn</option><option value="6">6 V</option><option value="12">12 V</option><option value="24">24 V</option></select></label>
       <label>Ngân sách (đ, tuỳ chọn)<input id="budget" type="text" placeholder="vd 600.000" inputmode="numeric"></label>
     </div>
+    <p class="note fnote" id="fNote" role="status" hidden></p>
   </fieldset>
   <fieldset><legend>Điều khiển</legend>
-    <div class="seg">
+    <div class="seg" role="radiogroup" aria-label="Kiểu điều khiển">
       <label><input type="radio" name="link" value="Bluetooth" checked>Bluetooth</label>
       <label><input type="radio" name="link" value="WiFi">WiFi</label>
       <label><input type="radio" name="link" value="ESP-NOW">ESP-NOW</label>
@@ -309,19 +326,20 @@ tr.owned td:not(:first-child){opacity:.5}
     <label>Kiểu code<select id="style" disabled><option value="arduino">Arduino framework (năm 1–2)</option><option value="espidf">ESP-IDF (năm 3–4)</option></select></label>
     <label>Chip tay cầm (chỉ dùng khi chọn ESP-NOW)<select id="padchip"><option value="">Giống chip xe</option><option>ESP32</option><option>ESP32-S2</option><option>ESP32-S3</option><option>ESP32-C3</option><option>ESP32-C6</option></select></label>
     <button type="button" class="pri" id="dl" disabled>Tải project PlatformIO (.zip)</button>
-    <p class="note" id="s3note" style="margin:0">Phần sinh code đang được hoàn thiện — bảng đấu dây bên cạnh đã dùng được.</p>
+    <p class="note" id="s3note" role="status" style="margin:0">Nút tải sẽ bật khi thư viện linh kiện tải xong.</p>
   </fieldset>
 </form>
 
-<section id="out" aria-live="polite"><div class="empty">Đang tải thư viện linh kiện…</div></section>
+<section id="out"><div class="empty">Đang tải thư viện linh kiện…</div></section>
 </main>
+<p id="live" class="sr" role="status"></p>
 <div id="bar" class="bar"><span>Cần mua <b id="barT">—</b></span><button type="button" id="barGo">Xem danh sách ↓</button></div>
 <button type="button" id="aiBtn" class="aibtn" aria-expanded="false" aria-controls="aiPanel">Trợ lý AI</button>
-<div id="aiPanel" class="aipanel" role="dialog" aria-label="Trợ lý AE Lab" hidden>
+<div id="aiPanel" class="aipanel" role="dialog" aria-label="Trợ lý AE Lab" tabindex="-1" hidden>
   <div class="aihead"><b>Trợ lý AE Lab</b><button type="button" id="aiClose" aria-label="Đóng trợ lý">✕</button></div>
   <div id="aiLog" class="ailog" aria-live="polite"></div>
   <div id="aiChips" class="aichips"></div>
-  <form id="aiForm" class="aiform" autocomplete="off"><textarea id="aiIn" rows="1" placeholder="Mô tả xe bạn muốn làm, hoặc hỏi về kết quả…" aria-label="Tin nhắn cho trợ lý"></textarea><button type="submit" class="pri" id="aiSend">Gửi</button></form>
+  <form id="aiForm" class="aiform" autocomplete="off"><textarea id="aiIn" rows="1" placeholder="Hỏi hoặc tả xe…" aria-label="Tin nhắn cho trợ lý"></textarea><button type="submit" class="pri" id="aiSend">Gửi</button></form>
 </div>
 
 <script src="engine.js"></script>
@@ -344,11 +362,24 @@ const PRESETS = {
 // Số tiền: chỉ giữ chữ số, chèn dấu chấm mỗi 3 số (1.000.000)
 const digits = v => String(v ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
 const fmtDots = v => digits(v).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+// Ô trống / số <= 0 thì tính bằng giá trị mặc định, và báo cho người dùng biết
+const FALLBACK = { mass: 1, wheel: 65, speed: 3.6 };
+const positive = k => { const v = +$('#' + k).value; return v > 0 && isFinite(v) ? v : FALLBACK[k]; };
+function checkInputs() {
+  const bad = [];
+  const mark = (k, isBad, text) => { const el = $('#' + k); isBad ? el.setAttribute('aria-invalid', 'true') : el.removeAttribute('aria-invalid'); if (isBad) bad.push(text); };
+  const names = { mass: 'Khối lượng', wheel: 'Đường kính bánh', speed: 'Tốc độ' };
+  Object.keys(FALLBACK).forEach(k => { const v = +$('#' + k).value; mark(k, !(v > 0 && isFinite(v)), `${names[k]} trống hoặc không hợp lệ, đang tính tạm ${String(FALLBACK[k]).replace('.', ',')}`); });
+  const sl = $('#slope'), s = +sl.value;
+  mark('slope', sl.validity.badInput || s < 0 || s > 45, 'Dốc chỉ tính trong khoảng 0–45 độ');
+  $('#fNote').textContent = bad.length ? bad.join('. ') + '.' : '';
+  $('#fNote').hidden = !bad.length;
+}
 // Giá trị đúng như người dùng nhập (km/h, độ)
 function readForm() {
   return {
     type: document.querySelector('[name=type]:checked').value,
-    mass: +$('#mass').value || 1, wheel: +$('#wheel').value || 65, speed: +$('#speed').value || 3.6,
+    mass: positive('mass'), wheel: positive('wheel'), speed: positive('speed'),
     slope: Math.min(Math.max(+$('#slope').value || 0, 0), 45), vmotor: $('#vmotor').value, budget: +digits($('#budget').value) || 0,
     link: document.querySelector('[name=link]:checked').value,
     ad: [...document.querySelectorAll('[name=ad]:checked')].map(x => x.value)
@@ -371,7 +402,19 @@ function setInp(p) {
   if (p.vmotor !== undefined) $('#vmotor').value = p.vmotor;
   if (p.budget !== undefined) $('#budget').value = p.budget ? fmtDots(p.budget) : '';
 }
+let formSig = '';
+// Chỉ tính lại khi thông số thật sự đổi: sự kiện change lúc rời ô, hay đổi ô "Chip tay cầm" / "Kiểu code",
+// không được xoá lựa chọn linh kiện người dùng đã đổi tay
+function onForm() {
+  checkInputs();
+  const sig = JSON.stringify(readForm());
+  if (sig === formSig) return;
+  formSig = sig;
+  run();
+}
 function run() {
+  checkInputs();
+  formSig = JSON.stringify(readForm());
   if (!D) return;
   const inp = readInp();
   try { localStorage.setItem('xe-form', JSON.stringify(readForm())); } catch (e) {}
@@ -407,6 +450,11 @@ const TYPE_N = { diff2: '2 bánh vi sai', diff4: '4 bánh vi sai', rc: 'RC servo
 function cfgLink() {
   const st = { f: readForm(), o: [...owned], ch: { ...choice } };
   return location.href.split('#')[0] + '#c=' + encodeURIComponent(JSON.stringify(st));
+}
+// Mở bằng link chia sẻ (#c=...) rồi sửa tiếp: cập nhật link trên thanh địa chỉ, để tải lại trang không quay về cấu hình cũ
+function syncHash() {
+  if (!location.hash.startsWith('#c=')) return;
+  try { history.replaceState(null, '', cfgLink()); } catch (e) {}
 }
 function shareText() {
   const f = readForm(), r = last; if (!r) return '';
@@ -470,6 +518,11 @@ function render(inp) {
   for (let i = warns.length - 1; i >= 0; i--) if (/vượt ngân sách/.test(warns[i])) warns.splice(i, 1);
   if (inp.budget && fit.fitted && total <= inp.budget) warns.push(`Đã tự chọn phương án rẻ hơn để vừa ngân sách ${vnd(inp.budget)} (bạn vẫn đổi được từng dòng). Kiểm tra lại mô-men/dòng nếu đổi motor, driver hay pin.`);
   if (inp.budget && total > inp.budget) warns.push(`Không vừa ngân sách ${vnd(inp.budget)}: với các phương án phù hợp trong thư viện, rẻ nhất khoảng ${vnd(Math.max(fit.min, 0))}. Thử giảm khối lượng/tốc độ/dốc, bỏ cảm biến, hoặc tick "Đã có" cho món CLB có sẵn.`);
+  // render() thay toàn bộ khung kết quả: nhớ ô đang chọn và mục "Cách tính" đang mở để khôi phục
+  const act = document.activeElement, inOut = act && $('#out').contains(act);
+  // select: chỉ trả focus cho người dùng bàn phím, tránh điện thoại bật lại bảng chọn
+  const focusAt = inOut && (act.dataset.k ? act.matches(':focus-visible') && ['select[data-k]', 'k', act.dataset.k] : act.dataset.own ? ['input[data-own]', 'own', act.dataset.own] : null);
+  const calcOpen = !!$('#out details[open]');
   $('#out').innerHTML = `
     <div class="kpis">
       <div class="kpi total"><span>Tổng cần mua${ownedSum ? ' · đã có ' + vnd(ownedSum) : ''}</span><b>${vnd(total)}</b></div>
@@ -493,14 +546,24 @@ function render(inp) {
     ${warns.length ? `<ul class="warn">${warns.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p class="note">Không có cảnh báo.</p>'}
     <details><summary>Cách tính</summary><dl class="calc">${r.formulas.concat([runF]).map(f => `<dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd>`).join('')}</dl>
     <p class="note">Hệ số dùng: Crr ≈ 0.05 (bánh cao su trên sàn), gia tốc 1 m/s², hệ số an toàn mô-men 1.5, dư tốc độ 1.3, hiệu suất motor + hộp số ≈ 0.5. Đây là ước tính để chọn đồ, không thay cho đo thực tế.</p></details>`;
+  if (calcOpen) $('#out details').open = true;
+  if (focusAt) { const el = [...$('#out').querySelectorAll(focusAt[0])].find(x => x.dataset[focusAt[1]] === focusAt[2]); if (el) el.focus({ preventScroll: true }); }
+  announce(`Tổng cần mua ${vnd(total)}. ${warns.length + pm.warnings.length} cảnh báo.`);
+  syncHash();
 }
+// Trình đọc màn hình chỉ nghe một câu tóm tắt, không phải cả bảng kết quả sau mỗi phím gõ
+let liveTimer = 0;
+function announce(t) { clearTimeout(liveTimer); liveTimer = setTimeout(() => { $('#live').textContent = t; }, 800); }
 function enableCodegen() {
-  if (typeof window.generateProject !== 'function' || typeof window.makeZip !== 'function') return;
+  if (typeof window.generateProject !== 'function' || typeof window.makeZip !== 'function') {
+    $('#s3note').textContent = 'Không tải được phần sinh code — tải lại trang để thử lại. Bảng đấu dây vẫn dùng được.'; return;
+  }
   $('#step3').classList.remove('step3'); $('#style').disabled = false; $('#dl').disabled = false;
   $('#s3note').textContent = 'Sinh project PlatformIO theo đúng danh sách đồ và bảng chân hiện tại. Mở bằng VS Code + PlatformIO.';
 }
 $('#dl').addEventListener('click', async () => {
   const st = window.APP_STATE; if (!st || typeof window.generateProject !== 'function') return;
+  $('#dl').disabled = true;
   try {
     const proj = await window.generateProject({ cfg: st.cfg, bom: st.bom, pins: st.pins, style: $('#style').value, padChip: $('#padchip').value });
     const blob = await window.makeZip(proj.files);
@@ -514,10 +577,11 @@ $('#dl').addEventListener('click', async () => {
     } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname;
       document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      $('#s3note').textContent = 'Đã tạo file ' + fname + ' — xem trong mục Tải xuống của máy.';
     }
   } catch (e) { $('#s3note').textContent = 'Lỗi sinh code: ' + e.message; }
+  finally { $('#dl').disabled = false; }
 });
-enableCodegen();
 $('#out').addEventListener('change', e => {
   const t = e.target;
   if (t.matches('select[data-k]')) { choice[t.dataset.k] = +t.value; render(readInp()); }
@@ -525,6 +589,7 @@ $('#out').addEventListener('change', e => {
 });
 $('#out').addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
+  if (b.dataset.act === 'retry') return loadData();
   const msg = $('#shareMsg'), box = $('#shareBox');
   const isLink = b.dataset.act === 'link';
   const t = isLink ? cfgLink() : shareText();
@@ -580,13 +645,16 @@ function aiState() {
   const slim = o => o && { n: o.n, p: o.p, shop: o.shop, v: o.v, rpm: o.rpm, kg: o.kg, kgStall: o.kgStall, enc: o.enc, ic: o.ic, ich: o.ich, ch: o.ch, chip: o.chip, s: o.s, mah: o.mah, ia: o.ia };
   return { bom: st.bom.map(b => ({ label: b.label, qty: b.qty, owned: owned.has(b.key), item: slim(b.item) })), pins: st.pins, result: { formulas: st.result.formulas, warnings: st.result.warnings } };
 }
+let aiBusy = false;
 async function aiSend(q) {
-  q = String(q || '').trim(); if (!q) return;
+  q = String(q || '').trim(); if (!q || aiBusy) return;
+  aiBusy = true;
   aiMsg('u', esc(q)); $('#aiIn').value = '';
   const box = aiMsg('a', '<i>Đang nghĩ…</i>'); $('#aiSend').disabled = true;
   try {
     if (!AI_URL) throw new Error('Trợ lý chưa được kết nối (CLB đang cấu hình). Tạm thời bạn dùng 3 nút mẫu ở đầu form nhé.');
-    const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q, form: readForm(), state: aiState(), history: aiHist.slice(-6) }) });
+    const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q, form: readForm(), state: aiState(), history: aiHist.slice(-6) }), signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined })
+      .catch(err => { throw new Error(err && err.name === 'TimeoutError' ? 'Trợ lý phản hồi quá lâu, thử lại sau ít phút.' : 'Không kết nối được trợ lý — kiểm tra mạng rồi thử lại.'); });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.message || 'Trợ lý đang lỗi (' + r.status + '), thử lại sau ít phút.');
     const res = d.result || {};
@@ -601,14 +669,17 @@ async function aiSend(q) {
     if (res.question) html += `<p><b>${esc(res.question)}</b></p>`;
     box.innerHTML = html || 'Mình chưa hiểu ý bạn, bạn nói rõ hơn được không?';
     aiHist.push({ role: 'user', text: q.slice(0, 600) }, { role: 'ai', text: String(res.reply || '').slice(0, 600) });
-  } catch (e) { box.textContent = e.message; }
-  finally { $('#aiSend').disabled = false; $('#aiLog').scrollTop = $('#aiLog').scrollHeight; }
+  } catch (e) {
+    box.textContent = e.message;
+    if (!$('#aiIn').value) $('#aiIn').value = q; // giữ lại câu hỏi để gửi lại, khỏi gõ lại
+  }
+  finally { aiBusy = false; $('#aiSend').disabled = false; $('#aiLog').scrollTop = $('#aiLog').scrollHeight; }
 }
 function aiOpen(open) {
   $('#aiPanel').hidden = !open; $('#aiBtn').hidden = open; $('#aiBtn').setAttribute('aria-expanded', String(open));
   if (open) {
     if (!$('#aiLog').children.length) aiMsg('a', 'Chào bạn! Mô tả xe bạn muốn làm (loại xe, nặng cỡ nào, chạy nhanh không, ngân sách…) mình điền form giúp. Có kết quả rồi thì hỏi mình về motor, pin, đấu dây hay lỗi xe cũng được.');
-    aiChips(); if (!matchMedia('(pointer:coarse)').matches) $('#aiIn').focus();
+    aiChips(); (matchMedia('(pointer:coarse)').matches ? $('#aiPanel') : $('#aiIn')).focus(); // điện thoại: không tự bật bàn phím
   } else $('#aiBtn').focus();
   document.body.classList.toggle('aiopen', open); aiFit();
 }
@@ -626,7 +697,7 @@ $('#aiBtn').addEventListener('click', () => aiOpen(true));
 $('#aiClose').addEventListener('click', () => aiOpen(false));
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#aiPanel').hidden) aiOpen(false); });
 $('#aiForm').addEventListener('submit', e => { e.preventDefault(); aiSend($('#aiIn').value); });
-$('#aiIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); aiSend($('#aiIn').value); } });
+$('#aiIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiSend($('#aiIn').value); } });
 $('#aiChips').addEventListener('click', e => { const b = e.target.closest('button[data-q]'); if (b) aiSend(b.dataset.q); });
 $('#aiLog').addEventListener('click', e => {
   const b = e.target.closest('button[data-apply]'); if (!b) return;
@@ -634,8 +705,8 @@ $('#aiLog').addEventListener('click', e => {
   const n = applyFields(f); run(); aiChips();
   b.disabled = true; b.textContent = `Đã áp dụng ${n} mục — kiểm tra lại form nhé`;
 });
-$('#f').addEventListener('input', e => { if (e.target.id !== 'style') run(); });
-$('#f').addEventListener('change', e => { if (e.target.id !== 'style') run(); });
+$('#f').addEventListener('input', onForm);
+$('#f').addEventListener('change', onForm);
 document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { owned.clear(); saveOwned(); setInp(PRESETS[b.dataset.p]); run(); }));
 $('#budget').addEventListener('input', e => {
   const el = e.target, pos = el.selectionStart ?? el.value.length;
@@ -653,8 +724,27 @@ try {
   const m = location.hash.match(/^#c=(.+)$/);
   if (m) { fromHash = JSON.parse(decodeURIComponent(m[1])); if (fromHash.f) setInp(fromHash.f); owned.clear(); (fromHash.o || []).forEach(k => owned.add(k)); }
 } catch (e) { fromHash = null; }
-fetch('data.json').then(r => r.json()).then(arr => { D = {}; arr.forEach(x => D[x.k] = x.items); run(); if (fromHash && fromHash.ch) { Object.assign(choice, fromHash.ch); render(readInp()); } })
-  .catch(() => { $('#out').innerHTML = '<div class="empty">Không tải được thư viện linh kiện (data.json).</div>'; });
+formSig = JSON.stringify(readForm());
+checkInputs();
+function showError(text) {
+  $('#barT').textContent = 'lỗi tải dữ liệu';
+  $('#out').innerHTML = `<div class="empty" role="alert">${esc(text)}<br><button type="button" class="pri" data-act="retry">Thử lại</button></div>`;
+}
+function loadData() {
+  $('#out').innerHTML = '<div class="empty" role="status">Đang tải thư viện linh kiện…</div>';
+  $('#barT').textContent = '—';
+  const chHash = fromHash && fromHash.ch ? { ...fromHash.ch } : null; // chép trước vì run() ghi lại link
+  fetch('data.json', { signal: AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(arr => {
+      try {
+        D = {}; arr.forEach(x => D[x.k] = x.items); run();
+        if (chHash) { Object.assign(choice, chHash); render(readInp()); }
+        enableCodegen();
+      } catch (e) { console.error(e); showError('Lỗi khi tính cấu hình: ' + e.message); }
+    }, e => { console.warn(e); showError('Không tải được thư viện linh kiện (data.json). Kiểm tra mạng rồi bấm Thử lại.'); });
+}
+loadData();
 }
 </script>
 </body>

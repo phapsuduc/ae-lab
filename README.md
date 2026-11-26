@@ -189,6 +189,7 @@ Quy tắc tách chữ:
 |---|---|---|
 | `kgStall` | số sau chữ "Kẹt" (cho phép `≤`, `~`) trong `ghi_chu`, trừ dòng nguồn Datasheet | "Kẹt 27 kg·cm" → 27; "Kẹt ≤15 kg·cm?" → 15 |
 | `kg`, `kgEst` | nguồn Datasheet, ô mô-men trống mà có "Kẹt X": `kg` = X/4, `kgEst` = true | "Kẹt 0.8 kg·cm" → 0.2 |
+| `kgUnsure` | motor (không phải servo) có số mô-men mà ghi chú nước đôi: "Kẹt ≤X kg·cm?", "không rõ định mức hay tối đa" hoặc "hỏi shop". Engine coi là chưa xác nhận: yếu thì vẫn loại, đủ thì xếp sau mọi motor khác, tên có "(mô-men chưa chắc)". Hỏi được shop rồi thì sửa `ghi_chu` trên Sheet và xuất lại | "Kẹt ≤3.7 kg·cm? …" → true |
 | Motor `v`, `vmin` | ô là dải: lấy hai đầu; ô là một số: `vmin` lấy từ dải "a–bV" trong ghi chú nếu b = số đó | "3–6" → 3, 6; 12 + "6–12V" → 6, 12 |
 | `rpm` | ô trống thì đọc "…RPM" trong tên (trừ servo) | |
 | `ds`, `enc` | `nguon_thong_so` bắt đầu bằng "Datasheet"; `co_encoder` = "Có" | |

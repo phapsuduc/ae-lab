@@ -37,17 +37,19 @@ function selectParts(D, inp) {
   const rpmLo = rpmTarget * RPM_TOL; // cho phép motor chậm hơn mục tiêu (đã dư 30%) tối đa 15%, sẽ có cảnh báo
   let inWin = mots.filter(o => o.rpm >= rpmLo && o.rpm <= rpmTarget * 3);
   const kgPk = kgReq / SF * 1.2; // mô-men đỉnh khi tăng tốc, dư 20%
-  const torqueOK = o => o.kg != null && !o.kgEst ? (o.kg >= kgCont && (o.kgStall == null || o.kgStall * 0.6 >= kgPk)) : o.kgStall != null ? o.kgStall * 0.6 >= kgPk : (o.kg != null ? o.kg >= kgReq : null);
+  const torqueNum = o => o.kg != null && !o.kgEst ? (o.kg >= kgCont && (o.kgStall == null || o.kgStall * 0.6 >= kgPk)) : o.kgStall != null ? o.kgStall * 0.6 >= kgPk : (o.kg != null ? o.kg >= kgReq : null);
+  // kgUnsure = số mô-men ghi nước đôi: yếu thì vẫn loại, còn đủ cũng chỉ coi là chưa xác nhận
+  const torqueOK = o => { const ok = torqueNum(o); return o.kgUnsure && ok === true ? null : ok; };
   inWin = inWin.filter(o => torqueOK(o) !== false);
   const known = inWin.filter(o => torqueOK(o) === true);
   if (inp.addons.includes('encoder')) { const e = inWin.filter(o => o.enc); if (e.length) inWin = e; else W.push('Không có motor có encoder trong khoảng tốc độ cần — chọn motor thường + gắn encoder rời, hoặc nới tốc độ.'); }
   const vPref = inp.vmotor ? +inp.vmotor : null;
   if (vPref) { const f = inWin.filter(o => o.v === vPref); if (f.length) inWin = f; else if (inWin.length) W.push(`Không có motor ${vPref} V phù hợp trong thư viện — đang gợi ý motor ${inWin[0].v || '?'} V.`); }
   // Motor đã xác nhận đủ mô-men luôn đứng trước motor chưa có số (+100 điểm phạt)
-  const motScore = o => Math.abs(Math.log(o.rpm / (rpmTarget * 1.5))) * 3 + (torqueOK(o) === true ? (o.kgEst ? 0.3 : 0) : 100) + (o.v == null ? 0.5 : 0) + price(o) / 400000 + (o.v > 12 ? 0.5 : 0);
-  inWin = by(inWin, motScore);
+  const motScore = o => Math.abs(Math.log(o.rpm / (rpmTarget * 1.5))) * 3 + (torqueOK(o) === true ? (o.kgEst ? 0.3 : 0) : 100) + (o.v == null ? 0.5 : 0) + price(o) / 400000 + (o.v > 12 ? 0.5 : 0) + (o.kgUnsure ? 50 : 0);   // mô-men chưa chắc: sau cả motor chưa có số
+  inWin = by(inWin, motScore).map(o => o.kgUnsure ? Object.assign({}, o, { n: '(mô-men chưa chắc) ' + o.n }) : o);
   const noKnownMotor = inWin.length > 0 && !inWin.some(o => torqueOK(o) === true);
-  if (noKnownMotor) W.unshift(`⚠ QUAN TRỌNG: thư viện chưa có motor nào đã xác nhận đủ mô-men (≥ ${kgCont.toFixed(2)} kg·cm ở ${rpmLo.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút) cho cấu hình này. Các motor đang hiện CHƯA có số mô-men và rất có thể yếu — đừng mua khi chưa xem datasheet. Thử giảm tốc độ, giảm khối lượng hoặc đổi bánh nhỏ hơn.`);
+  if (noKnownMotor) W.unshift(`⚠ QUAN TRỌNG: thư viện chưa có motor nào đã xác nhận đủ mô-men (≥ ${kgCont.toFixed(2)} kg·cm ở ${rpmLo.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút) cho cấu hình này. Các motor đang hiện CHƯA có số mô-men${inWin.some(o => o.kgUnsure) ? ' (hoặc số chưa chắc)' : ''} và rất có thể yếu — đừng mua khi chưa xem datasheet. Thử giảm tốc độ, giảm khối lượng hoặc đổi bánh nhỏ hơn.`);
   if (!inWin.length) W.push(`Không tìm thấy motor có tốc độ ${rpmLo.toFixed(0)}–${(rpmTarget*3).toFixed(0)} vòng/phút trong thư viện — thử đổi đường kính bánh hoặc tốc độ.`);
   add('motor', rc ? 'Motor kéo' : 'Motor bánh', nMot, inWin, `Cần ≥ ${rpmLo.toFixed(0)} vòng/phút, ≥ ${kgCont.toFixed(2)} kg·cm${noKnownMotor ? ' — ⚠ chưa có motor nào đủ mô-men đã xác nhận' : ''}`);
   const mot = inWin[0];
@@ -59,7 +61,8 @@ function selectParts(D, inp) {
   if (mot && stallGuess(mot) < Irun) W.push(`⚠ Dòng chạy ước tính ${Irun.toFixed(1)} A vượt cỡ motor đề xuất (kẹt ~${stallGuess(mot)} A): motor quá nhỏ cho tải này — chọn motor lớn hơn hoặc giảm tải/tốc độ.`);
   F.push(['Dòng motor', `I_chạy ≈ ${Pmot.toFixed(2)} / (${Vm} × 0.5) = ${Irun.toFixed(2)} A (tối thiểu 0.3 A); dòng kẹt ${mot && mot.istall ? 'theo thư viện' : 'ước tính theo cỡ motor (N20≈0.7 A, TT≈1.5 A, GA25≈3 A, 37mm≈5 A)'} = ${Istall.toFixed(2)} A`]);
   if (mot && mot.kgEst) W.push('Mô-men motor đề xuất là ước tính = 1/4 mô-men kẹt trong datasheet (nhà sản xuất không ghi mô-men làm việc).');
-  if (mot && torqueOK(mot) !== true) W.push('Motor đề xuất chưa có số mô-men trong thư viện ("chưa có mô-men") — kiểm tra datasheet trước khi mua.');
+  if (mot && mot.kgUnsure) W.push('⚠ Motor đề xuất có mô-men chưa chắc (shop không ghi rõ định mức hay tối đa, hoặc thông số lệch nhau) — đọc ghi chú của món và hỏi shop trước khi mua.');
+  else if (mot && torqueOK(mot) !== true) W.push('Motor đề xuất chưa có số mô-men trong thư viện ("chưa có mô-men") — kiểm tra datasheet trước khi mua.');
 
   // ---- Driver
   const needI = Irun * 1.5;

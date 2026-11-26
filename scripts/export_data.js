@@ -54,6 +54,9 @@ const cells = x => { const m = /(\d+)\s*S/i.exec(x || ''); return m ? +m[1] : nu
 // "Kẹt 27 kg·cm", "Kẹt ≤15 kg·cm?" -> mô-men kẹt (lấy số đầu tiên sau chữ "Kẹt")
 const stall = gc => { const m = new RegExp(`Kẹt\\s*[≤~]?\\s*${NUM}\\s*kg`, 'i').exec(gc); return m ? +m[1] : null; };
 
+// ghi chú mô-men nước đôi: "Kẹt ≤15 kg·cm?", "không rõ định mức hay tối đa", "hỏi shop"
+const UNSURE = /Kẹt\s*≤?\s*\d+(?:\.\d+)?\s*kg[·.]?cm\?|không rõ định mức hay tối đa|hỏi (?:lại )?shop/i;
+
 // ---------------------------------------------------------------- bảng đổi cột Sheet -> trường web
 const COMMON = { n: 'ten_model', shop: 'shop', p: 'gia_vnd', u: 'link', note: 'ly_do', gc: 'ghi_chu' };
 
@@ -85,6 +88,8 @@ const GROUPS = [
       };
       // trường kgStall chỉ ghi cho số lấy từ trang shop; dòng datasheet đã có kg làm việc (engine vẫn tự đọc gc)
       if (kgStall !== null && !ds) out.kgStall = kgStall;
+      // có số mô-men nhưng chưa chắc: engine coi là chưa xác nhận (servo không dùng cờ này)
+      if (!servo && (kg !== null || kgStall !== null) && UNSURE.test(gc)) out.kgUnsure = true;
       return out;
     },
   },

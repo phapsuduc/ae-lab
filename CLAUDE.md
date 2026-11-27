@@ -4,7 +4,7 @@ Tool nội bộ CLB Nghiên cứu Khoa học AE (UTE): chọn linh kiện xe ESP
 Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Người dùng: Võ Minh Đức. Trả lời bằng tiếng Việt.
 
 ## Cấu trúc
-- `public/index.html` giao diện + preset. `engine.js` chọn linh kiện + tính tải. `pins.js` gán chân theo chip/driver. `codegen.js` sinh project + README + tay cầm ESP-NOW. `data.json` thư viện (mảng `{k, items}`).
+- `public/index.html` khung và CSS; `app.js` giao diện + preset; `form.js` kiểm giá trị từ link/AI (CSP cấm script viết thẳng trong HTML). `engine.js` chọn linh kiện + tính tải. `pins.js` gán chân theo chip/driver. `codegen.js` sinh project + README + tay cầm ESP-NOW. `data.json` thư viện (mảng `{k, items}`).
 - `src/worker.js` + `wrangler.toml`: chỉ route `/ask` (Gemini). Secret `GEMINI_API_KEY` nằm trên Cloudflare, không có trong repo.
 - `scripts/check_prices.py` + `.github/workflows/price-check.yml`: bot kiểm giá thứ Hai, commit lên `main` dưới tên `ae-lab-bot`.
 - `new-motors/*.json`: dữ liệu thô theo shop. `price-report.txt`: báo cáo giá.
@@ -37,4 +37,4 @@ Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Ngư
 ## Hạn chế đã biết
 - ESP-IDF đã có BLE (NimBLE), nRF24, OLED SSD1306, VL53L0X từ 1a25286: 26/27 tổ hợp `pio run` đạt ngày 27/11; chưa nạp mạch thật. Tổ hợp S3 4WD + BLE + dò line + encoder + HC-SR04 bị internal compiler error trong esp_lcd_panel_rgb.c của ESP-IDF (không phải code sinh ra), chưa rõ nguyên nhân.
 - Chip hết GPIO → pin gán -1, build vẫn qua nhưng xe không chạy đúng. `engine.js` đã gán thử bằng `pins.js` và bỏ chip thiếu chân; nếu không chip nào đủ (vd S3 4WD + dò line + encoder + HC-SR04) thì cảnh báo ⚠ "thiếu chân GPIO" ở đầu danh sách. Còn lại: engine chỉ thử với lựa chọn đầu của driver/cảm biến (đổi tay hoặc tự đổi cho vừa ngân sách thì xem cảnh báo dưới bảng chân); `pins.js` tính theo chip, chưa theo board (bản Mini/CAM có thể không đưa ra đủ chân, chưa kiểm).
-- Comment "Firebase" ở `index.html` (~dòng 508) là sót cũ, không có code Firebase.
+- Comment "Firebase" ở `app.js` là sót cũ, không có code Firebase.

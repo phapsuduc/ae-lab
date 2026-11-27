@@ -58,7 +58,9 @@ Phần này mình muốn ghi rõ vì đây là chỗ dễ sai nhất.
 
 ```
 public/                 phần web (Cloudflare Workers Static Assets)
-  index.html            giao diện
+  index.html            khung trang và CSS
+  app.js                giao diện + preset (intro-head.js, intro.js: màn chào)
+  form.js               kiểm giá trị từ link chia sẻ và trợ lý AI
   engine.js             bộ tính toán + chọn linh kiện (selectParts)
   pins.js               gán chân GPIO theo chip
   codegen.js            sinh project PlatformIO (Arduino / ESP-IDF)

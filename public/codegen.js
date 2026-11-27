@@ -27,6 +27,20 @@
       powerIc: String(cfg.powerIc || 'INA219').toUpperCase(), imuIc: String(cfg.imuIc || 'MPU6050').toUpperCase() };
   }
 
+  // ---------- Mã ghép đôi ----------
+  // Mã nguồn web ai cũng đọc được nên không dùng giá trị cố định: mỗi lần sinh project tạo một bộ riêng
+  function makePair() {
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';   // bỏ i l o 0 1 cho dễ đọc, dễ gõ
+    const rnd = globalThis.crypto.getRandomValues(new Uint32Array(19));
+    const str = (from, len) => Array.from(rnd.subarray(from, from + len), v => abc[v % abc.length]).join('');
+    return {
+      ssid: 'XE-ESP32-' + str(0, 4),   // tên WiFi riêng để điện thoại không nhầm mật khẩu giữa các xe
+      pass: str(4, 10),
+      rfAddr: 'X' + str(14, 4),        // nRF24: địa chỉ 5 byte
+      key: '0x' + rnd[18].toString(16).padStart(8, '0').toUpperCase() + 'UL'   // ESP-NOW: mã ghép 32 bit
+    };
+  }
+
   // ---------- Chân ----------
   function pinTools(pins) {
     const P = {};
@@ -133,8 +147,7 @@ ${rc ? '' : '  curR += constrain(right - curR, -RAMP_STEP, RAMP_STEP);\n'}  // D
 #define MAX_PWM         ${n.maxPwm}    // ${n.maxPwm < 255 ? 'ĐÃ GIỚI HẠN: pin đầy cao hơn điện áp motor → duty tối đa ' + Math.round(n.maxPwm / 2.55) + '%' : 'pin không cao hơn điện áp motor nên dùng hết 255'}
 #define RAMP_STEP       6      // khởi động mềm: tăng/giảm tối đa 6 đơn vị mỗi vòng 5 ms (~0,2 s từ 0 lên hết ga) → giảm dòng đỉnh
 #define STOP_DISTANCE_CM 15    // tránh vật cản: dừng khi gần hơn
-#define WIFI_AP_PASS    "12345678"   // mật khẩu WiFi AP (chế độ WiFi) — ĐỔI trước khi dùng thật (>= 8 ký tự)
-${n.add.encoder ? '#define STALL_MS        500    // kẹt bánh: đang cấp ga mà encoder gần như đứng yên quá 0,5 s → ngắt motor 1 s\n#define STALL_RATE      20     // xung/giây — dưới mức này coi như bánh không quay\n' : ''}${n.add.line && n.lineAnalog ? '#define LINE_THRESHOLD  2000   // thanh dò line analog: giá trị ADC (0..4095) lớn hơn ngưỡng → thấy vạch. Chỉnh theo sàn thi\n' : ''}${rc ? '#define SERVO_CENTER_US 1500\n#define SERVO_RANGE_US  400    // lệch tối đa ±400 µs quanh tâm' : ''}
+${link === 'wifi' ? `#define WIFI_AP_SSID    "${n.pair.ssid}"   // tên WiFi xe phát ra\n#define WIFI_AP_PASS    "${n.pair.pass}"   // mật khẩu ngẫu nhiên riêng của project này (đổi được, >= 8 ký tự)\n` : ''}${link === 'espnow' ? `#define PAIR_KEY        ${n.pair.key}   // mã ghép: xe chỉ nhận lệnh kèm đúng mã này (phải giống trong tay-cam/src/main.cpp)\n` : ''}${link === 'rf' ? `#define RF_ADDR         "${n.pair.rfAddr}"   // địa chỉ nRF24 riêng của project này (đúng 5 ký tự, tay cầm phải dùng giống)\n` : ''}${n.add.encoder ? '#define STALL_MS        500    // kẹt bánh: đang cấp ga mà encoder gần như đứng yên quá 0,5 s → ngắt motor 1 s\n#define STALL_RATE      20     // xung/giây — dưới mức này coi như bánh không quay\n' : ''}${n.add.line && n.lineAnalog ? '#define LINE_THRESHOLD  2000   // thanh dò line analog: giá trị ADC (0..4095) lớn hơn ngưỡng → thấy vạch. Chỉnh theo sàn thi\n' : ''}${rc ? '#define SERVO_CENTER_US 1500\n#define SERVO_RANGE_US  400    // lệch tối đa ±400 µs quanh tâm' : ''}
 `;
     files['include/pins.h'] = pinsH(pt, n);
 
@@ -254,7 +267,7 @@ void linkLoop() {}
 `;
     } else if (link === 'wifi') {
       lc += `${is8266 ? '#include <ESP8266WiFi.h>\n#include <ESP8266WebServer.h>\nstatic ESP8266WebServer web(80);' : '#include <WiFi.h>\n#include <WebServer.h>\nstatic WebServer web(80);'}
-// Trang joystick: điện thoại kết nối WiFi "XE-ESP32" (mật khẩu 12345678) rồi mở http://192.168.4.1
+// Trang joystick: điện thoại kết nối WiFi (tên và mật khẩu trong include/config.h) rồi mở http://192.168.4.1
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <style>body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center}#p{width:80vw;height:80vw;max-width:360px;max-height:360px;margin:20px auto;border-radius:50%;background:#333;position:relative;touch-action:none}#k{width:30%;height:30%;border-radius:50%;background:#e33;position:absolute;left:35%;top:35%}</style></head>
 <body><h3>XE ESP32</h3><div id=p><div id=k></div></div><p id=s>0,0</p>
@@ -265,7 +278,7 @@ p.addEventListener('touchmove',mv);p.addEventListener('touchstart',mv);p.addEven
 setInterval(()=>{document.getElementById('s').textContent=x+','+y;fetch('/cmd?x='+x+'&y='+y).catch(()=>{})},80);</script></body></html>)HTML";
 void linkInit() {
   WiFi.mode(WIFI_AP);
-  WiFi.softAP("XE-ESP32", WIFI_AP_PASS);
+  WiFi.softAP(WIFI_AP_SSID, WIFI_AP_PASS);
   web.on("/", []() { web.send_P(200, "text/html", PAGE); });
   web.on("/cmd", []() {
     cmd.x = constrain(web.arg("x").toInt(), -127, 127);
@@ -275,15 +288,19 @@ void linkInit() {
     web.send(200, "text/plain", "ok");
   });
   web.begin();
-  Serial.println("WiFi: ket noi XE-ESP32 / 12345678, mo http://192.168.4.1");
+  Serial.println("WiFi: ket noi " WIFI_AP_SSID " / " WIFI_AP_PASS ", mo http://192.168.4.1");
 }
 void linkLoop() { web.handleClient(); }
 `;
     } else if (link === 'espnow') {
       lc += is8266 ? `#include <ESP8266WiFi.h>
 #include <espnow.h>
+typedef struct __attribute__((packed)) { uint32_t key; Cmd c; } Packet;   // giống tay cầm
 static void onRecv(uint8_t *mac, uint8_t *data, uint8_t len) {
-  if (len == sizeof(Cmd)) { memcpy((void *)&cmd, data, sizeof(Cmd)); lastCmdMs = millis(); }
+  if (len != sizeof(Packet)) return;
+  Packet p; memcpy(&p, data, sizeof(p));
+  if (p.key != PAIR_KEY) return;   // không phải tay cầm của xe này
+  memcpy((void *)&cmd, &p.c, sizeof(Cmd)); lastCmdMs = millis();
 }
 void linkInit() {
   WiFi.mode(WIFI_STA);
@@ -296,8 +313,12 @@ void linkLoop() {}
 ` : `#include <WiFi.h>
 #include <esp_now.h>
 // Arduino-ESP32 core 3.x: callback nhận có dạng (esp_now_recv_info_t*, data, len)
+typedef struct __attribute__((packed)) { uint32_t key; Cmd c; } Packet;   // giống tay cầm
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
-  if (len == sizeof(Cmd)) { memcpy((void *)&cmd, data, sizeof(Cmd)); lastCmdMs = millis(); }
+  if (len != sizeof(Packet)) return;
+  Packet p; memcpy(&p, data, sizeof(p));
+  if (p.key != PAIR_KEY) return;   // không phải tay cầm của xe này
+  memcpy((void *)&cmd, &p.c, sizeof(Cmd)); lastCmdMs = millis();
 }
 void linkInit() {
   WiFi.mode(WIFI_STA);
@@ -312,7 +333,7 @@ void linkLoop() {}
       lc += `#include <SPI.h>
 #include <RF24.h>
 static RF24 radio(PIN_NRF_CE, PIN_NRF_CS);
-static const uint8_t ADDR[6] = "XE001";
+static const uint8_t ADDR[6] = RF_ADDR;
 void linkInit() {
   ${pt.has('SPI_SCK') && !is8266 ? 'SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_NRF_CS);' : 'SPI.begin();'}
   if (!radio.begin()) { Serial.println("nRF24 khong tra loi — kiem tra day va nguon 3.3V (nen co tu 10uF)"); return; }
@@ -1032,7 +1053,7 @@ ${{ wifi: '#include "esp_http_server.h"\n', espnow: '#include "esp_now.h"\n', bt
 
 static const char *TAG = "xe";
 #define FAILSAFE_US (500 * 1000)
-${link === 'wifi' ? '#define WIFI_AP_PASS "12345678"   // mật khẩu WiFi AP — ĐỔI trước khi dùng thật (>= 8 ký tự)\n' : ''}#define MAX_PWM ${n.maxPwm}   // ${n.maxPwm < 255 ? 'đã giới hạn vì pin đầy cao hơn điện áp motor' : 'dùng hết dải'}
+${link === 'wifi' ? `#define WIFI_AP_SSID "${n.pair.ssid}"   // tên WiFi xe phát ra\n#define WIFI_AP_PASS "${n.pair.pass}"   // mật khẩu ngẫu nhiên riêng của project này (đổi được, >= 8 ký tự)\n` : ''}${link === 'espnow' ? `#define PAIR_KEY ${n.pair.key}   // mã ghép: xe chỉ nhận lệnh kèm đúng mã này (phải giống trong tay-cam/src/main.cpp)\n` : ''}#define MAX_PWM ${n.maxPwm}   // ${n.maxPwm < 255 ? 'đã giới hạn vì pin đầy cao hơn điện áp motor' : 'dùng hết dải'}
 #define RAMP_STEP 24   // khởi động mềm: ga đổi tối đa 24/20 ms (~0,2 s lên hết ga)
 
 typedef struct __attribute__((packed)) { int8_t x; int8_t y; uint8_t buttons; } cmd_t;
@@ -1098,8 +1119,12 @@ static void wifi_base(wifi_mode_t mode) {
 `;
     if (link === 'espnow') c += `
 // ---------- ESP-NOW ----------
+typedef struct __attribute__((packed)) { uint32_t key; cmd_t c; } packet_t;   // giống tay cầm
 static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
-  if (len == sizeof(cmd_t)) { memcpy((void *)&s_cmd, data, sizeof(cmd_t)); s_last_cmd_us = esp_timer_get_time(); }
+  if (len != sizeof(packet_t)) return;
+  packet_t p; memcpy(&p, data, sizeof(p));
+  if (p.key != PAIR_KEY) return;   // không phải tay cầm của xe này
+  memcpy((void *)&s_cmd, &p.c, sizeof(cmd_t)); s_last_cmd_us = esp_timer_get_time();
 }
 static void link_init(void) {
   wifi_base(WIFI_MODE_STA);
@@ -1111,7 +1136,7 @@ static void link_init(void) {
 }
 `;
     if (link === 'wifi') c += `
-// ---------- WiFi AP + web joystick: kết nối "XE-ESP32" / 12345678, mở http://192.168.4.1 ----------
+// ---------- WiFi AP + web joystick: kết nối WIFI_AP_SSID / WIFI_AP_PASS, mở http://192.168.4.1 ----------
 static const char PAGE[] = "<!doctype html><meta name=viewport content='width=device-width'><body style='background:#111;color:#eee;text-align:center'>"
   "<h3>XE ESP32</h3><input id=x type=range min=-127 max=127 value=0 style='width:80%'><br>re<br><input id=y type=range min=-127 max=127 value=0 style='width:80%'><br>ga"
   "<script>setInterval(()=>fetch('/cmd?x='+x.value+'&y='+y.value),80);"
@@ -1128,8 +1153,8 @@ static esp_err_t h_cmd(httpd_req_t *r) {
 }
 static void link_init(void) {
   wifi_base(WIFI_MODE_AP);
-  wifi_config_t ap = { .ap = { .ssid = "XE-ESP32", .password = WIFI_AP_PASS, .max_connection = 2, .authmode = WIFI_AUTH_WPA2_PSK } };
-  ap.ap.ssid_len = strlen("XE-ESP32");
+  wifi_config_t ap = { .ap = { .ssid = WIFI_AP_SSID, .password = WIFI_AP_PASS, .max_connection = 2, .authmode = WIFI_AUTH_WPA2_PSK } };
+  ap.ap.ssid_len = strlen(WIFI_AP_SSID);
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
   ESP_ERROR_CHECK(esp_wifi_start());
   httpd_handle_t s = NULL; httpd_config_t hc = HTTPD_DEFAULT_CONFIG();
@@ -1137,7 +1162,7 @@ static void link_init(void) {
   httpd_uri_t u1 = { .uri = "/", .method = HTTP_GET, .handler = h_root };
   httpd_uri_t u2 = { .uri = "/cmd", .method = HTTP_GET, .handler = h_cmd };
   httpd_register_uri_handler(s, &u1); httpd_register_uri_handler(s, &u2);
-  ESP_LOGI(TAG, "WiFi AP XE-ESP32 san sang");
+  ESP_LOGI(TAG, "WiFi AP " WIFI_AP_SSID " san sang, mat khau " WIFI_AP_PASS);
 }
 `;
     if (link === 'bt') c += `
@@ -1154,9 +1179,9 @@ static void on_line(const char *s) {
 static void link_init(void) { ble_uart_init(on_line); }
 `;
     if (link === 'rf') c += `
-// ---------- nRF24L01: địa chỉ "XE001", gói 3 byte x,y,nút ----------
+// ---------- nRF24L01: địa chỉ "${n.pair.rfAddr}" (riêng của project này), gói 3 byte x,y,nút ----------
 static void link_init(void) {
-  static const uint8_t ADDR[5] = { 'X', 'E', '0', '0', '1' };
+  static const uint8_t ADDR[5] = { ${[...n.pair.rfAddr].map(c => `'${c}'`).join(', ')} };
   if (!nrf24_init(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_NRF_CS, PIN_NRF_CE, ADDR, sizeof(cmd_t)))
     ESP_LOGE(TAG, "nRF24 khong tra loi - kiem tra day va nguon 3.3V (nen co tu 10uF)");
   else ESP_LOGI(TAG, "nRF24 san sang");
@@ -1329,7 +1354,7 @@ ${rc ? '  servo_us(1500);\n' : ''}${sinit}  link_init();
     'ESP32-C6': { board: 'esp32-c6-devkitc-1', jx: 0, jy: 1, btn: 3, cdc: true, name: 'ESP32-C6' }
   };
   function padFor(chip) { return PADS[chip] || PADS['ESP32-C3']; }
-  function controller(chip) {
+  function controller(chip, key) {
     const f = {}, P = padFor(chip);
     f['tay-cam/platformio.ini'] = `; Tay cầm ESP-NOW — ${P.name}
 [env:tay-cam]
@@ -1339,7 +1364,7 @@ framework = arduino
 monitor_speed = 115200
 ${P.cdc ? 'build_flags = -DARDUINO_USB_CDC_ON_BOOT=1\n' : ''}`;
     f['tay-cam/src/main.cpp'] = `// Tay cầm ESP-NOW: joystick X → GPIO${P.jx}, Y → GPIO${P.jy} (ADC1), nút → GPIO${P.btn} (nối xuống GND)
-// Mặc định gửi broadcast nên KHÔNG cần ghép đôi. Muốn chỉ điều khiển 1 xe: điền MAC xe (in ra Serial khi xe khởi động) vào XE_MAC.
+// Gửi broadcast kèm PAIR_KEY: chỉ xe có cùng mã (sinh cùng lần tải) nhận lệnh, không cần điền MAC.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
@@ -1347,9 +1372,11 @@ ${P.cdc ? 'build_flags = -DARDUINO_USB_CDC_ON_BOOT=1\n' : ''}`;
 #define PIN_JX ${P.jx}
 #define PIN_JY ${P.jy}
 #define PIN_BTN ${P.btn}
+#define PAIR_KEY ${key}   // mã ghép: phải giống PAIR_KEY của xe
 uint8_t XE_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};   // FF... = broadcast
 
 typedef struct __attribute__((packed)) { int8_t x; int8_t y; uint8_t buttons; } Cmd;
+typedef struct __attribute__((packed)) { uint32_t key; Cmd c; } Packet;   // giống xe
 static int cx = 2048, cy = 2048;   // tâm joystick, đo lúc khởi động
 static bool lastBtn = false; static uint8_t mode = 0;
 
@@ -1377,8 +1404,8 @@ void loop() {
   bool b = digitalRead(PIN_BTN) == LOW;
   if (b && !lastBtn) mode ^= 1;   // bấm nút: bật/tắt chế độ tự dò line (bit 0)
   lastBtn = b;
-  Cmd c = { axis(analogRead(PIN_JX), cx), axis(analogRead(PIN_JY), cy), mode };
-  esp_now_send(XE_MAC, (uint8_t *)&c, sizeof(c));
+  Packet pk = { PAIR_KEY, { axis(analogRead(PIN_JX), cx), axis(analogRead(PIN_JY), cy), mode } };
+  esp_now_send(XE_MAC, (uint8_t *)&pk, sizeof(pk));
   delay(20);   // 50 lần/giây
 }
 `;
@@ -1388,7 +1415,7 @@ void loop() {
   // ---------- README ----------
   function readme(n, pt, style, warn, libs, link) {
     const rows = Object.keys(pt.P).map(r => { const p = pt.P[r]; return `| ${r} | GPIO${p.gpio} | ${p.dir || ''} | ${p.note || ''} |`; }).join('\n');
-    const linkTxt = { bt: n.chip === 'ESP32' && style !== 'espidf' ? 'Bluetooth Classic (app "Serial Bluetooth Terminal", gửi `x,y,nut` + xuống dòng, vd `0,100,0`)' : 'BLE UART (app "Serial Bluetooth Terminal" chế độ BLE hoặc nRF Connect, gửi `x,y,nut`)', wifi: 'WiFi: điện thoại kết nối mạng `XE-ESP32` (mật khẩu `12345678`) rồi mở http://192.168.4.1', espnow: 'ESP-NOW với tay cầm trong thư mục `tay-cam/`', rf: 'nRF24L01 (địa chỉ "XE001", gói 3 byte x,y,nút)' }[link];
+    const linkTxt = { bt: n.chip === 'ESP32' && style !== 'espidf' ? 'Bluetooth Classic (app "Serial Bluetooth Terminal", gửi `x,y,nut` + xuống dòng, vd `0,100,0`)' : 'BLE UART (app "Serial Bluetooth Terminal" chế độ BLE hoặc nRF Connect, gửi `x,y,nut`)', wifi: `WiFi: điện thoại kết nối mạng \`${n.pair.ssid}\` (mật khẩu \`${n.pair.pass}\`) rồi mở http://192.168.4.1`, espnow: 'ESP-NOW với tay cầm trong thư mục `tay-cam/`', rf: `nRF24L01 (địa chỉ "${n.pair.rfAddr}", gói 3 byte x,y,nút)` }[link];
     return `# ${n.name} — code sinh tự động
 
 - Chip: **${n.chip}** · Driver: **${n.driver}** · Kiểu xe: **${n.type}** · Kiểu code: **${style === 'espidf' ? 'ESP-IDF 5.x' : 'Arduino (core 3.x)'}**
@@ -1411,7 +1438,7 @@ ${style === 'arduino' && n.chip !== 'ESP8266' ? '\n> Code dùng **Arduino-ESP32 
 ${link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
 - Tay cầm dùng board ${padFor(n.padChip || n.chip).name} (${n.padChip ? 'chip tay cầm do anh chọn, độc lập với chip xe' : 'cùng dòng chip với xe; ESP8266 không có đủ ngõ ADC nên dùng ESP32-C3'}): joystick X → GPIO${padFor(n.padChip || n.chip).jx}, Y → GPIO${padFor(n.padChip || n.chip).jy}, nút → GPIO${padFor(n.padChip || n.chip).btn} (nối GND khi bấm).
 - Mở \`tay-cam/\` thành project riêng trong VS Code rồi nạp như trên.
-- Mặc định tay cầm gửi **broadcast**, xe nhận luôn không cần ghép. Nếu cả CLB chạy nhiều xe cùng lúc: nạp xe, mở Serial xem dòng \`MAC cua xe = ...\`, điền vào \`XE_MAC\` trong \`tay-cam/src/main.cpp\`.
+- Tay cầm gửi **broadcast** kèm mã ghép \`PAIR_KEY\`; xe chỉ nhận đúng mã nên không cần điền MAC và các xe không lẫn lệnh. **Xe và tay cầm phải nạp từ cùng một lần tải** (hoặc đặt \`PAIR_KEY\` hai bên giống nhau).
 - Giữ yên joystick lúc bật tay cầm (để đo tâm). Bấm nút: bật/tắt chế độ tự dò line.
 ` : ''}
 ## An toàn
@@ -1420,7 +1447,7 @@ ${link === 'espnow' ? `## Tay cầm ESP-NOW (thư mục \`tay-cam/\`)
 - HC-SR04: chân **ECHO ra 5V** — chia áp (vd 1 kΩ nối tiếp + 2 kΩ xuống GND) trước khi vào ESP.
 - Lần đầu chạy thử: kê bánh xe lên khỏi mặt bàn. Mất lệnh quá 0,5 s hoặc gặp vật cản thì xe **dừng ngay** (không ramp); có watchdog 2 s tự reset nếu vòng lặp bị treo (chân motor khởi động ở mức an toàn).
 - \`MAX_PWM\` = **${n.maxPwm}**${n.maxPwm < 255 ? ' (đã tự giới hạn vì pin đầy cao hơn điện áp motor — đừng tăng lên 255)' : ''}. Đổi pin cao áp hơn thì giảm lại.
-${link === 'wifi' ? '- **Bảo mật WiFi:** xe phát WiFi AP với mật khẩu cố định `12345678` — ai biết/đoán được mật khẩu và đứng gần xe đều điều khiển được. Hãy đổi `WIFI_AP_PASS` (Arduino: `include/config.h`; ESP-IDF: đầu `src/main.c`; tối thiểu 8 ký tự) trước khi mang đi thi/biểu diễn.\n' : ''}${link === 'espnow' ? '- **Bảo mật ESP-NOW:** tay cầm gửi **broadcast, không mã hóa** — bất kỳ ESP nào gần xe cũng có thể gửi lệnh điều khiển xe. Chỉ dùng nơi an toàn; ESP-NOW ở đây không có mật khẩu để đổi, và nên điền `XE_MAC` để chỉ gửi đúng xe.\n' : ''}- **Pin yếu / quá dòng chỉ ghi log, KHÔNG tự cắt:** code chỉ in cảnh báo điện áp pin thấp hoặc dòng cao ra Serial/log, không tự ngắt motor. Tự theo dõi pin (Li-ion không xả dưới ~3,0 V/cell) và dừng xe khi pin yếu hoặc driver nóng.
+${link === 'wifi' ? '- **Bảo mật WiFi:** mật khẩu được tạo ngẫu nhiên cho riêng project này (`WIFI_AP_PASS` trong Arduino: `include/config.h`; ESP-IDF: đầu `src/main.c`). Ai biết mật khẩu và đứng gần xe đều điều khiển được, nên đừng đăng README hay file code lên chỗ công khai. Tải lại project thì tên WiFi và mật khẩu đổi theo.\n' : ''}${link === 'espnow' ? '- **Bảo mật ESP-NOW:** xe chỉ nhận lệnh có đúng `PAIR_KEY` (tạo ngẫu nhiên cho project này). Gói tin **không mã hóa**: người dùng thiết bị bắt sóng vẫn đọc được mã và giả lệnh, nên đây là chống điều khiển nhầm/phá chơi, không phải bảo mật tuyệt đối. Tải lại project thì mã đổi, phải nạp lại cả xe và tay cầm.\n' : ''}${link === 'rf' ? '- **Địa chỉ nRF24:** mỗi project một địa chỉ ngẫu nhiên nên các xe không lẫn nhau; tay cầm phải dùng đúng địa chỉ này. Sóng **không mã hóa**, người bắt sóng vẫn dò ra được địa chỉ. Tải lại project thì địa chỉ đổi.\n' : ''}- **Pin yếu / quá dòng chỉ ghi log, KHÔNG tự cắt:** code chỉ in cảnh báo điện áp pin thấp hoặc dòng cao ra Serial/log, không tự ngắt motor. Tự theo dõi pin (Li-ion không xả dưới ~3,0 V/cell) và dừng xe khi pin yếu hoặc driver nóng.
 - Code có **khởi động mềm** (\`RAMP_STEP\`): ga tăng dần ~0,2 s để giảm dòng đỉnh qua driver.${n.add.encoder ? ' Có **chống kẹt bánh**: cấp ga mà encoder không quay quá 0,5 s thì ngắt motor 1 s.' : ' Không có encoder nên không tự phát hiện kẹt bánh — đừng giữ ga khi xe bị chặn.'}
 ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\n') + '\n' : ''}`;
   }
@@ -1468,13 +1495,14 @@ ${warn.length ? '\n## Lưu ý khi sinh code\n' + warn.map(w => '- ' + w).join('\
     let style = o.style === 'espidf' ? 'espidf' : 'arduino';
     const extraWarn = [];
     if (style === 'espidf' && n.chip === 'ESP8266') { style = 'arduino'; extraWarn.push('ESP8266 không chạy ESP-IDF 5 — tự chuyển sang Arduino.'); }
+    n.pair = makePair();
     const pt = pinTools(o.pins);
     const r = style === 'espidf' ? espidf(n, pt) : arduino(n, pt);
     const warn = extraWarn.concat(r.warn);
     const files = {};
     files['platformio.ini'] = iniFor(n, style, r.libs);
     Object.assign(files, r.files);
-    if (r.link === 'espnow') Object.assign(files, controller(n.padChip || n.chip));
+    if (r.link === 'espnow') Object.assign(files, controller(n.padChip || n.chip, n.pair.key));
     if (o.bom && o.bom.length) files['BOM.csv'] = 'hang_muc,ten,so_luong,don_gia,shop,link\n' + o.bom.map(b => [b.label || b.key, b.name || b.n, b.qty || 1, b.price || b.p || '', b.shop || '', b.link || ''].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n';
     // Chân code cần mà sơ đồ chân không có (thường do hết GPIO): khai báo -1 để vẫn build được + cảnh báo rõ
     if (files['include/pins.h']) {

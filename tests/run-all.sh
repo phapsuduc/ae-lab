@@ -2,7 +2,7 @@
 # Chay tat ca test: sh tests/run-all.sh
 # Khong pipe thang tu node: se mat ma thoat va in OK du test hong
 cd "$(dirname "$0")" || exit 1
-for t in engine.test.js codegen.test.js web.test.js; do
+for t in engine.test.js codegen.test.js web.test.js security.test.js; do
   if ! out=$(node "$t" 2>&1); then
     printf '%s\n' "$out"
     echo "FAIL: $t"

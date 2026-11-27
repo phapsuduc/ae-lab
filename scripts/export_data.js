@@ -18,6 +18,8 @@ const ROOT = path.join(__dirname, '..');
 const DATA = path.join(ROOT, 'public', 'data.json');
 const SNAP = path.join(__dirname, 'sheet-snapshot');
 const OVR = path.join(__dirname, 'export-overrides.json');
+// Không đưa món bán trên Shopee lên web (Đức quyết 27/11/2026: giá Shopee đổi liên tục, bot không kiểm được, link hay chết)
+const EXCLUDE_SHOP = /^shopee/i;
 const BOT_FIELDS = ['p', 'pd', 'st'];
 
 // ---------------------------------------------------------------- đọc ô và tách chữ
@@ -218,6 +220,7 @@ function build(old, overrides) {
     for (const r of sheet.rows) {
       if (seen.has(r.id)) throw new Error(`Trùng id ${r.id} trong Sheet`);
       seen.add(r.id);
+      if (EXCLUDE_SHOP.test(String(r.shop || '')) || /shopee./i.test(String(r.link || ''))) { report.excluded.push(`${r.id}: Shopee`); continue; }
       if (overrides.exclude[r.id]) { report.excluded.push(`${r.id}: ${overrides.exclude[r.id]}`); continue; }
       if (r.danh_gia_project !== null && r.danh_gia_project !== 'Giữ') { report.excluded.push(`${r.id}: danh_gia_project = ${r.danh_gia_project}`); continue; }
       const it = fromRow(g, r);

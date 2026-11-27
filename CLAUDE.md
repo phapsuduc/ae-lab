@@ -24,7 +24,7 @@ Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Ngư
 2. **Thử khung AI thật** (`/ask`). Gemini trả 503 mọi lần thử trước nên chưa thấy lần thành công; model `gemini-3.1-flash-lite` chưa xác nhận chạy.
 3. Kiểm giao diện live sau các sửa gần đây (ô "Chip tay cầm" ở Bước 3, preset reset vmotor/ngân sách), console 0 lỗi, mobile không tràn ngang.
 4. Bổ sung mô-men cho ~40 motor và vài servo còn thiếu (trang shop thường chỉ ghi trong ảnh; cần datasheet hãng).
-5. 119 dòng Shopee giá cũ: cần Đức quyết (giữ / cập nhật / bỏ).
+5. (Xong 27/11) Đức quyết bỏ toàn bộ món Shopee.
 
 ## Xuất từ Sheet
 - `scripts/export_data.js` + `scripts/sheet-snapshot/` + `scripts/export-overrides.json` dựng lại `data.json` từ Sheet "Thư viện linh kiện" (artifact Claude Sheets, chỉ đọc). `--check` phải khớp trước khi commit data. `check_prices.py` chỉ cập nhật trường giá, không ghi về Sheet.

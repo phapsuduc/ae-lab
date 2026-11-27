@@ -35,6 +35,6 @@ Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Ngư
 - Thử khung AI trên Android Chrome.
 
 ## Hạn chế đã biết
-- ESP-IDF thiếu BLE, nRF24, VL53, OLED so với Arduino (đã cảnh báo trong README sinh ra).
-- Chip hết GPIO (nhiều nhất ESP8266) → pin gán -1, build vẫn qua nhưng xe không chạy đúng; hiện chỉ có cảnh báo.
+- ESP-IDF đã có BLE (NimBLE), nRF24, OLED SSD1306, VL53L0X từ 1a25286: 26/27 tổ hợp `pio run` đạt ngày 27/11; chưa nạp mạch thật. Tổ hợp S3 4WD + BLE + dò line + encoder + HC-SR04 bị internal compiler error trong esp_lcd_panel_rgb.c của ESP-IDF (không phải code sinh ra), chưa rõ nguyên nhân.
+- Chip hết GPIO → pin gán -1, build vẫn qua nhưng xe không chạy đúng; hiện chỉ có cảnh báo. Gặp cả khi engine đếm đủ GPIO (đếm thô, chưa trừ chân strapping/chỉ-vào): C3 + nRF24 thiếu CE, ESP32 đủ addon thiếu CAN RX, S3 4WD đủ addon thiếu TRIG. Nên cho engine dùng số chân dùng được của pins.js khi chọn ESP.
 - Comment "Firebase" ở `index.html` (~dòng 508) là sót cũ, không có code Firebase.

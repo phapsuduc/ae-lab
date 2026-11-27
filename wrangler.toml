@@ -18,6 +18,12 @@ class_name = "AskCounter"
 tag = "v1"
 new_sqlite_classes = ["AskCounter"]
 
+# Nhap file .md trong src/ thanh chuoi (ai-instruct.md), de khong phai de no trong public/
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

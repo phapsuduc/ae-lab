@@ -63,9 +63,9 @@ public/                 phần web (Cloudflare Workers Static Assets)
   pins.js               gán chân GPIO theo chip
   codegen.js            sinh project PlatformIO (Arduino / ESP-IDF)
   data.json             thư viện linh kiện (1 dòng, bot giá ghi đè)
-  ai-instruct.md        hướng dẫn cho trợ lý AI
   _headers, logo.jpg
 src/worker.js           Worker: chỉ xử lý POST /ask, giữ API key Gemini
+src/ai-instruct.md      hướng dẫn cho trợ lý AI (đóng gói vào Worker, không public)
 wrangler.toml           cấu hình Worker, biến môi trường, thư mục public
 scripts/check_prices.py bot kiểm tra giá (chỉ dùng thư viện chuẩn của Python)
 scripts/export_data.js  xuất data.json từ bản chụp Sheet (chỉ cần Node)

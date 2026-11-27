@@ -3,13 +3,13 @@
 //   GEMINI_API_KEY  (Secret)  – key lấy từ Google AI Studio
 //   GEMINI_MODEL              – tên model Flash hiện hành trong AI Studio; đổi model chỉ cần sửa biến này
 //   ALLOWED_ORIGIN            – địa chỉ web (Workers), vd https://ae-lab.<ten>.workers.dev
-//   (ai-instruct.md được đọc thẳng từ thư mục public cùng Worker, không cần INSTRUCT_URL)
+//   (ai-instruct.md nằm trong src/, đóng gói luôn vào Worker nên người dùng không tải được)
 //   DAILY_LIMIT               – số câu tối đa mỗi IP mỗi ngày (mặc định 40)
 
 import { DurableObject } from 'cloudflare:workers';
+import INSTRUCT from './ai-instruct.md';   // wrangler.toml [[rules]] Text: nhập file .md thành chuỗi
 
 const PER_MINUTE = 20;   // số lần gọi tối đa mỗi IP trong một phút
-let instructCache = { text: '', at: 0 };
 
 // Mỗi IP có đúng một object nên mọi instance Worker dùng chung một số đếm
 export class AskCounter extends DurableObject {
@@ -28,13 +28,6 @@ export class AskCounter extends DurableObject {
   }
 }
 
-async function getInstruct(env, origin) {
-  if (instructCache.text && Date.now() - instructCache.at < 10 * 60 * 1000) return instructCache.text;
-  const r = await env.ASSETS.fetch(new Request(origin + '/ai-instruct.md'));
-  if (!r.ok) throw new Error('Không tải được ai-instruct.md');
-  instructCache = { text: await r.text(), at: Date.now() };
-  return instructCache.text;
-}
 
 function cors(env, extra = {}) {
   return {
@@ -86,7 +79,7 @@ async function handle(req, env) {
       .filter(h => h.parts[0].text);
     while (hist.length && hist[0].role !== 'user') hist.shift();
 
-    const system = await getInstruct(env, url.origin);
+    const system = INSTRUCT;
     const prompt = `FORM: ${form}\nSTATE: ${state}\nUSER: ${message}`;
     const callGemini = () => fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`,

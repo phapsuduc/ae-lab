@@ -349,6 +349,8 @@ tr.owned td:not(:first-child){opacity:.5}
 {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Chỉ nhận link http(s) từ thư viện; link lạ (javascript:, data:...) coi như không có link
+const safeUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
 const vnd = n => n ? Math.round(n).toLocaleString('vi-VN') + 'đ' : '—';
 let D = null, last = null;
 const choice = {};
@@ -464,7 +466,7 @@ function shareText() {
     const q = o.qty || s.qty;
     if (owned.has(s.key)) { have.push(`- ${s.label}: ${o.n}`); return; }
     total += (o.p || 0) * q;
-    buy.push(`${buy.length + 1}. ${s.label}: ${o.n} ×${q} – ${vnd(o.p * q)}${o.shop ? ' (' + o.shop + ')' : ''}${o.u ? '\n   ' + o.u : ''}`);
+    buy.push(`${buy.length + 1}. ${s.label}: ${o.n} ×${q} – ${vnd(o.p * q)}${o.shop ? ' (' + o.shop + ')' : ''}${safeUrl(o.u) ? '\n   ' + safeUrl(o.u) : ''}`);
   });
   const lines = ['AE Lab – Danh sách mua xe ESP32',
     `Cấu hình: ${TYPE_N[f.type] || f.type} · ${f.mass} kg · bánh ${f.wheel} mm · ${f.speed} km/h · dốc ${f.slope}° · ${f.link}`, '', ...buy];
@@ -504,7 +506,7 @@ function render(inp) {
     const own = owned.has(s.key);
     return `<tr${own ? ' class="owned"' : ''}>
       <td data-l="Hạng mục"><b>${esc(s.label)}</b><span class="why">${esc(s.why)}</span><label class="own"><input type="checkbox" data-own="${esc(s.key)}"${own ? ' checked' : ''}> Đã có</label></td>
-      <td data-l="Linh kiện">${o.u ? `<a href="${esc(o.u)}" target="_blank" rel="noopener">${esc(o.n)}</a>` : esc(o.n)}${tags}<span class="why">${esc(o.shop)} · ${esc(o.id)}${o.gc ? ' · ' + esc(o.gc) : ''}</span>${sel}</td>
+      <td data-l="Linh kiện">${safeUrl(o.u) ? `<a href="${esc(safeUrl(o.u))}" target="_blank" rel="noopener noreferrer">${esc(o.n)}</a>` : esc(o.n)}${tags}<span class="why">${esc(o.shop)} · ${esc(o.id)}${o.gc ? ' · ' + esc(o.gc) : ''}</span>${sel}</td>
       <td data-l="SL" class="num">${q}</td>
       <td data-l="Đơn giá" class="num">${vnd(o.p)}</td>
       <td data-l="Thành tiền" class="num">${own ? '<span class="tag">đã có</span>' : vnd(o.p * q)}</td></tr>`;

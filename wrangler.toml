@@ -8,14 +8,15 @@ preview_urls = false
 [placement]
 region = "aws:us-east-1"
 
-# Chan spam /ask: toi da 20 lan goi moi 60 giay cho moi IP (dem rieng o tung diem Cloudflare, gan dung)
-[[ratelimits]]
-name = "ASK_LIMITER"
-namespace_id = "1001"
+# Chan spam /ask: bo dem theo IP (moi phut va moi ngay), xem class AskCounter trong src/worker.js
+[[durable_objects.bindings]]
+name = "ASK_COUNTER"
+class_name = "AskCounter"
 
-  [ratelimits.simple]
-  limit = 20
-  period = 60   # chi nhan 10 hoac 60
+# Goi Free chi dung duoc Durable Object luu bang SQLite. Khong sua/xoa tag da deploy.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AskCounter"]
 
 [assets]
 directory = "./public"

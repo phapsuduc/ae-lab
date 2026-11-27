@@ -6,8 +6,27 @@
 //   (ai-instruct.md được đọc thẳng từ thư mục public cùng Worker, không cần INSTRUCT_URL)
 //   DAILY_LIMIT               – số câu tối đa mỗi IP mỗi ngày (mặc định 40)
 
-const hits = new Map(); // đếm tạm theo IP (theo từng instance, đủ chặn spam cơ bản)
+import { DurableObject } from 'cloudflare:workers';
+
+const PER_MINUTE = 20;   // số lần gọi tối đa mỗi IP trong một phút
 let instructCache = { text: '', at: 0 };
+
+// Mỗi IP có đúng một object nên mọi instance Worker dùng chung một số đếm
+export class AskCounter extends DurableObject {
+  async hit(perMinute, perDay) {
+    const now = new Date();
+    const day = now.toISOString().slice(0, 10);   // sang ngày mới lúc 00:00 UTC
+    const minute = Math.floor(now.getTime() / 60000);
+    let s = await this.ctx.storage.get('s');
+    if (!s || s.day !== day) s = { day, n: 0, minute, m: 0 };
+    if (s.minute !== minute) { s.minute = minute; s.m = 0; }
+    if (s.n >= perDay) return 'day';
+    if (s.m >= perMinute) return 'rate';
+    s.n++; s.m++;
+    await this.ctx.storage.put('s', s);
+    return 'ok';
+  }
+}
 
 async function getInstruct(env, origin) {
   if (instructCache.text && Date.now() - instructCache.at < 10 * 60 * 1000) return instructCache.text;
@@ -47,20 +66,11 @@ async function handle(req, env) {
 
     const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
 
-    // Giới hạn tần suất theo IP (binding ASK_LIMITER trong wrangler.toml)
-    if (env.ASK_LIMITER) {
-      const { success } = await env.ASK_LIMITER.limit({ key: ip });
-      if (!success) return json(env, { error: 'rate_limit', message: 'Bạn hỏi nhanh quá, đợi khoảng 1 phút rồi thử lại nhé.' }, 429);
-    }
-
-    // Giới hạn mỗi IP mỗi ngày
-    const day = new Date().toISOString().slice(0, 10);
-    const k = ip + '|' + day;
-    const n = (hits.get(k) || 0) + 1;
-    hits.set(k, n);
+    // Giới hạn theo IP (mỗi phút và mỗi ngày), đếm trong Durable Object. Đếm lỗi thì không gọi Gemini.
     const lim = Number.isFinite(+env.DAILY_LIMIT) && env.DAILY_LIMIT !== '' && env.DAILY_LIMIT != null ? +env.DAILY_LIMIT : 40;
-    if (hits.size > 5000) hits.clear();   // tránh phình bộ nhớ
-    if (n > lim) return json(env, { error: 'limit', message: 'Hôm nay bạn hỏi nhiều quá rồi, mai quay lại nhé.' }, 429);
+    const verdict = await env.ASK_COUNTER.getByName(ip).hit(PER_MINUTE, lim);
+    if (verdict === 'rate') return json(env, { error: 'rate_limit', message: 'Bạn hỏi nhanh quá, đợi khoảng 1 phút rồi thử lại nhé.' }, 429);
+    if (verdict !== 'ok') return json(env, { error: 'limit', message: 'Hôm nay bạn hỏi nhiều quá rồi, mai quay lại nhé.' }, 429);
 
     if (+(req.headers.get('Content-Length') || 0) > 100000) return json(env, { error: 'too_large' }, 413);
     let body;

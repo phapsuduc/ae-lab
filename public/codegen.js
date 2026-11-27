@@ -103,15 +103,21 @@ ${rc ? '' : '  curR += constrain(right - curR, -RAMP_STEP, RAMP_STEP);\n'}  // D
   }
 
   // ---------- platformio.ini ----------
+  // Ghim bản Arduino core 3.x. Không dùng ".../download/stable/...": nó tự nhảy sang core 4.0.0, code và thư viện không build được trên C3/C6.
+  // Đổi phiên bản thì phải build thật lại (Arduino + tay cầm).
+  const ARDUINO_PLATFORM = 'https://github.com/pioarduino/platform-espressif32/releases/download/55.03.313/platform-espressif32.zip';
+  // Serial qua cổng USB có sẵn trên chip. C3/C6 chỉ có USB Serial/JTAG nên phải đặt thêm ARDUINO_USB_MODE=1
+  // (board S3 đã đặt sẵn); thiếu thì core tìm USBSerial không tồn tại và build lỗi.
+  const usbFlags = board => 'build_flags = ' + (/-c[36]-/.test(board) ? '-DARDUINO_USB_MODE=1 ' : '') + '-DARDUINO_USB_CDC_ON_BOOT=1\n';
   function iniFor(n, style, libs) {
     const board = { 'ESP32': 'esp32dev', 'ESP32-S3': 'esp32-s3-devkitc-1', 'ESP32-C3': 'esp32-c3-devkitm-1', 'ESP32-C6': 'esp32-c6-devkitc-1', 'ESP32-S2': 'esp32-s2-saola-1', 'ESP8266': 'nodemcuv2' }[n.chip];
     let o = '; platformio.ini — mở thư mục này bằng VS Code + PlatformIO\n';
     o += `[env:${board}]\n`;
     if (n.chip === 'ESP8266') o += 'platform = espressif8266\n';
-    else if (style === 'arduino') o += '; Arduino-ESP32 core 3.x (API ledcAttach/ledcWrite) — dùng bản pioarduino vì platform chính thức còn ở core 2.x\nplatform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip\n';
+    else if (style === 'arduino') o += '; Arduino-ESP32 core 3.x (API ledcAttach/ledcWrite) — dùng bản pioarduino vì platform chính thức còn ở core 2.x\nplatform = ' + ARDUINO_PLATFORM + '\n';
     else o += '; ESP-IDF 5.x\nplatform = espressif32 @ ^6.9.0\n';
     o += `board = ${board}\nframework = ${style === 'espidf' ? 'espidf' : 'arduino'}\nmonitor_speed = 115200\n`;
-    if (style === 'arduino' && /S3|C3|C6/.test(n.chip)) o += '; Cho Serial chạy qua cổng USB có sẵn trên chip (SuperMini, DevKit cổng USB)\nbuild_flags = -DARDUINO_USB_CDC_ON_BOOT=1\n';
+    if (style === 'arduino' && /S3|C3|C6/.test(n.chip)) o += '; Cho Serial chạy qua cổng USB có sẵn trên chip (SuperMini, DevKit cổng USB)\n' + usbFlags(board);
     if (libs.length) o += 'lib_deps =\n' + libs.map(l => '    ' + l).join('\n') + '\n';
     return o;
   }
@@ -1358,11 +1364,11 @@ ${rc ? '  servo_us(1500);\n' : ''}${sinit}  link_init();
     const f = {}, P = padFor(chip);
     f['tay-cam/platformio.ini'] = `; Tay cầm ESP-NOW — ${P.name}
 [env:tay-cam]
-platform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
+platform = ${ARDUINO_PLATFORM}
 board = ${P.board}
 framework = arduino
 monitor_speed = 115200
-${P.cdc ? 'build_flags = -DARDUINO_USB_CDC_ON_BOOT=1\n' : ''}`;
+${P.cdc ? usbFlags(P.board) : ''}`;
     f['tay-cam/src/main.cpp'] = `// Tay cầm ESP-NOW: joystick X → GPIO${P.jx}, Y → GPIO${P.jy} (ADC1), nút → GPIO${P.btn} (nối xuống GND)
 // Gửi broadcast kèm PAIR_KEY: chỉ xe có cùng mã (sinh cùng lần tải) nhận lệnh, không cần điền MAC.
 #include <Arduino.h>

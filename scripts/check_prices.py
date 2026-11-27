@@ -8,25 +8,36 @@ DATA = 'public/data.json'
 UA = {'User-Agent': 'Mozilla/5.0 (compatible; AELabPriceCheck/1.0; club internal)', 'Accept-Language': 'vi,en;q=0.8'}
 DELAY = 0.5           # giay giua 2 request cung 1 shop
 MAX_JUMP = (0.4, 2.5) # gia moi nam ngoai khoang nay so voi gia cu -> khong tu cap nhat, gan co 'chk'
+MAX_PRICE = 10**9     # dong; so ngoai 1..MAX_PRICE la doc sai trang, tinh la loi
 today = datetime.date.today().isoformat()
 locks = {}; last = {}
 
 GAP = 0.1     # giay toi thieu giua 2 lan BAT DAU request cung 1 shop
 PAR = 8       # so link xu ly cung luc tren moi shop
 sems = {}; gaps = {}
+class RedirectBlocked(Exception): pass
+
+class SameShopRedirect(urllib.request.HTTPRedirectHandler):
+    """Chi theo redirect https trong cung mot shop: trang shop khong duoc dan bot di noi khac."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not host(newurl) or host(newurl) != host(req.full_url): raise RedirectBlocked('redirect ra ngoai shop')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+OPENER = urllib.request.build_opener(SameShopRedirect)
+
 def get(url):
-    host = urlparse(url).netloc
-    sem = sems.setdefault(host, threading.Semaphore(PAR))
-    gl = gaps.setdefault(host, threading.Lock())
+    netloc = urlparse(url).netloc
+    sem = sems.setdefault(netloc, threading.Semaphore(PAR))
+    gl = gaps.setdefault(netloc, threading.Lock())
     with sem:
         with gl:
-            wait = last.get(host, 0) + GAP - time.time()
+            wait = last.get(netloc, 0) + GAP - time.time()
             if wait > 0: time.sleep(wait)
-            last[host] = time.time()
+            last[netloc] = time.time()
         for attempt in range(4):
             try:
                 req = urllib.request.Request(url, headers=UA)
-                with urllib.request.urlopen(req, timeout=30) as r:
+                with OPENER.open(req, timeout=30) as r:
                     return r.read(3_000_000).decode('utf-8', 'replace')
             except urllib.error.HTTPError as e:
                 if e.code in (429, 500, 502, 503, 504) and attempt < 3:
@@ -41,7 +52,7 @@ def num(s):
     d = re.sub(r'[^\d]', '', s or ''); return int(d) if d else None
 
 def jsonld_price(h):
-    for m in re.finditer(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', h, re.S):
+    for m in re.finditer(r'<script[^>]{0,300}?application/ld\+json[^>]{0,300}>(.*?)</script>', h, re.S):
         try: j = json.loads(m.group(1))
         except Exception: continue
         stack = [j]
@@ -67,7 +78,7 @@ def f_tuyetnga(u):
 
 def f_icdayroi(u):
     h = get(u)
-    m = re.search(r'class="[^"]*product_price[^"]*"[^>]*>(.*?)</', h, re.S)
+    m = re.search(r'class="[^"]{0,200}?product_price[^"]{0,200}"[^>]{0,300}>(.{0,500}?)</', h, re.S)
     p = num(re.sub(r'<[^>]+>', '', m.group(1))) if m else None
     jp, av = jsonld_price(h)
     return (p or jp), av
@@ -90,12 +101,19 @@ def host(u):
     if p.scheme != 'https' or p.username or p.port not in (None, 443): return ''
     return h[4:] if h.startswith('www.') else h
 
+def reason(e):
+    """Ly do loi ghi vao bao cao: khong chep chu do may chu shop gui ve."""
+    if isinstance(e, urllib.error.HTTPError): return f'HTTP {e.code}'
+    if isinstance(e, RedirectBlocked): return str(e)
+    return type(e).__name__
+
 def work(it):
     u = it.get('u', ''); fn = FETCH.get(host(u))
     if not fn: return it, 'skip', None
     try: p, avail = fn(u)
-    except Exception as e: return it, 'fail', str(e)[:80]
+    except Exception as e: return it, 'fail', reason(e)
     if not p: return it, 'fail', 'khong doc duoc gia'
+    if not 0 < p <= MAX_PRICE: return it, 'fail', 'gia khong hop le'
     return it, ('ok' if avail else 'out'), p
 
 def main():

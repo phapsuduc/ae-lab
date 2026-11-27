@@ -83,7 +83,7 @@ deploy.ps1              script deploy lần đầu trên Windows
 
 Web chạy ở https://ae-lab.aeclb.workers.dev trên Cloudflare Workers (`wrangler.toml`: Worker `src/worker.js`, file tĩnh trong `public/`, chỉ đường `/ask` đi qua Worker). Khi repo được nối với Cloudflare Workers qua tích hợp GitHub (Workers Builds), mỗi lần push lên `main` Cloudflare tự build và deploy. Bot giá commit lên `main` mỗi thứ Hai khi có giá đổi, nên cũng kéo theo một lần deploy. Nếu chưa nối GitHub thì deploy tay bằng `npx wrangler deploy`.
 
-Lần đầu có thể chạy `deploy.ps1` (Windows PowerShell): tạo repo GitHub private, đăng nhập Cloudflare, đặt secret Gemini rồi deploy.
+Lần đầu có thể chạy `deploy.ps1` (Windows PowerShell): tạo repo GitHub private, đăng nhập Cloudflare, đặt secret Gemini rồi deploy. Script dừng khi một bước lỗi; nếu nó sửa `ALLOWED_ORIGIN` trong `wrangler.toml` thì bạn tự xem lại, commit và push.
 
 ## Thiết lập
 

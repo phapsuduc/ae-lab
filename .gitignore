@@ -1,7 +1,10 @@
 node_modules/
 .wrangler/
-.dev.vars
+.dev.vars*
+.env*
 *.key
+*.pem
+*.tmp
 __pycache__/
 *.pyc
 WEB_URL.txt

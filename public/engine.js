@@ -168,9 +168,28 @@ function selectParts(D, inp) {
     return true;
   });
   const gp = o => o.gpio || ({ 'ESP32': 26, 'ESP32-S3': 36, 'ESP32-C3': 15, 'ESP32-C6': 22, 'ESP32-S2': 34, 'ESP32-C5': 22, 'ESP32-H2': 19, 'ESP8266': 11 }[o.chip] || 0);
+  const espLink = esp; // đã lọc theo kiểu liên kết / CAN, chưa lọc số chân
   esp = esp.filter(o => gp(o) >= need);
   if (/mini/i.test(inp.espSize || '')) {} // dự phòng
-  esp = by(esp, o => price(o) / 100000 + (/devkit/i.test(o.form) ? -0.2 : 0) + (o.chip === 'ESP32' && inp.link === 'Bluetooth' ? -0.3 : 0) + (/CAM/i.test(o.n) ? 2 : 0) + (/8266/.test(o.chip) ? 0.6 : 0) + (/cần kiểm tra|bất thường/i.test(o.gc) ? 1 : 0));
+  const espScore = o => price(o) / 100000 + (/devkit/i.test(o.form) ? -0.2 : 0) + (o.chip === 'ESP32' && inp.link === 'Bluetooth' ? -0.3 : 0) + (/CAM/i.test(o.n) ? 2 : 0) + (/8266/.test(o.chip) ? 0.6 : 0) + (/cần kiểm tra|bất thường/i.test(o.gc) ? 1 : 0);
+  esp = by(esp, espScore);
+  // Đếm GPIO thô chưa trừ chân strapping/flash/chỉ-vào: gán thử bằng pins.js, bỏ chip còn thiếu chân.
+  // Bảng chân theo loại chip nên mỗi loại chỉ gán một lần. Trên web pins.js nạp sau file này → lấy lúc gọi.
+  const P = typeof module !== 'undefined' && typeof require === 'function' ? require('./pins.js')
+    : typeof assignPins === 'function' ? { assignPins, cfgFrom } : null;
+  if (P) {
+    const memo = {};
+    const missing = o => memo[o.chip] || (memo[o.chip] = P.assignPins(P.cfgFrom(inp, { slots: slots.concat({ key: 'esp', opts: [o] }), calc: { nMot } })).warnings
+      .map(w => (/^Hết chân trống cho (.+?)\. Chọn/.exec(w) || [])[1]).filter(Boolean));
+    let ok = esp.filter(o => !missing(o).length);
+    if (!ok.length) ok = by(espLink, espScore).filter(o => !missing(o).length);   // đếm thô loại (vì dư 4) nhưng gán vẫn đủ
+    if (ok.length) esp = ok;
+    else if (espLink.length) {
+      const least = Math.min(...espLink.map(o => missing(o).length));
+      esp = by(espLink.filter(o => missing(o).length === least), espScore);   // chỉ giữ nhóm ít thiếu nhất (kể cả khi tự đổi cho vừa ngân sách)
+      W.unshift(`⚠ QUAN TRỌNG: thiếu chân GPIO — không chip ESP nào trong thư viện đủ chân cho cấu hình này. ${esp[0].chip} (ít thiếu nhất) còn thiếu ${missing(esp[0]).length} chân: ${missing(esp[0]).join('; ')}. Bớt chức năng, dùng module I2C (dò line/mở rộng chân) hoặc thêm vi điều khiển phụ.`);
+    }
+  }
   add('esp', 'Vi điều khiển ESP', 1, esp, `≥ ${need} GPIO, hỗ trợ ${inp.link}`);
   // ---- Tay cầm (ESP-NOW / RF)
   if (inp.link === 'ESP-NOW' || inp.link === 'RF') {

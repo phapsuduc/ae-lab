@@ -36,5 +36,5 @@ Live: https://ae-lab.aeclb.workers.dev · Repo: phapsuduc/ae-lab (private). Ngư
 
 ## Hạn chế đã biết
 - ESP-IDF đã có BLE (NimBLE), nRF24, OLED SSD1306, VL53L0X từ 1a25286: 26/27 tổ hợp `pio run` đạt ngày 27/11; chưa nạp mạch thật. Tổ hợp S3 4WD + BLE + dò line + encoder + HC-SR04 bị internal compiler error trong esp_lcd_panel_rgb.c của ESP-IDF (không phải code sinh ra), chưa rõ nguyên nhân.
-- Chip hết GPIO → pin gán -1, build vẫn qua nhưng xe không chạy đúng; hiện chỉ có cảnh báo. Gặp cả khi engine đếm đủ GPIO (đếm thô, chưa trừ chân strapping/chỉ-vào): C3 + nRF24 thiếu CE, ESP32 đủ addon thiếu CAN RX, S3 4WD đủ addon thiếu TRIG. Nên cho engine dùng số chân dùng được của pins.js khi chọn ESP.
+- Chip hết GPIO → pin gán -1, build vẫn qua nhưng xe không chạy đúng. `engine.js` đã gán thử bằng `pins.js` và bỏ chip thiếu chân; nếu không chip nào đủ (vd S3 4WD + dò line + encoder + HC-SR04) thì cảnh báo ⚠ "thiếu chân GPIO" ở đầu danh sách. Còn lại: engine chỉ thử với lựa chọn đầu của driver/cảm biến (đổi tay hoặc tự đổi cho vừa ngân sách thì xem cảnh báo dưới bảng chân); `pins.js` tính theo chip, chưa theo board (bản Mini/CAM có thể không đưa ra đủ chân, chưa kiểm).
 - Comment "Firebase" ở `index.html` (~dòng 508) là sót cũ, không có code Firebase.

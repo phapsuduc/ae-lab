@@ -67,7 +67,7 @@ function selectParts(D, inp) {
   // ---- Driver
   const needI = Irun * 1.5;
   // Dòng đỉnh mỗi kênh theo datasheet IC (A)
-  const PEAK = [[/BTS7960/i, 43], [/DRV8871/i, 3.6], [/DRV8833/i, 2], [/TB6612/i, 3.2], [/L298/i, 3], [/MX1508/i, 2.5], [/L9110/i, 1.5], [/L293/i, 1.2], [/ZK-BM1|10A/i, 15]];
+  const PEAK = [[/BTS7960/i, 43], [/DRV8871/i, 3.6], [/DRV8833/i, 2], [/A4950/i, 3.5], [/TB6612/i, 3.2], [/L298/i, 3], [/MX1508/i, 2.5], [/L9110/i, 1.5], [/L293/i, 1.2], [/ZK-BM1|10A/i, 15]];
   const peakOf = o => { let h = PEAK.find(p => p[0].test(o.ic || '')) || PEAK.find(p => p[0].test(o.n)); return h ? h[1] : (o.ich ? o.ich * 1.5 : null); };
   const Sb = Math.max(1, Math.round(Vm / 3.7)), Vbat = Sb * 4.2; // điện áp pin đầy cấp thẳng cho driver
   const fixIc = o => /DRV8833/i.test(o.n) && !/DRV8833/i.test(o.ic || '') ? Object.assign({}, o, { ic: 'DRV8833', vmax: Math.min(o.vmax || 10.8, 10.8), ich: Math.min(o.ich || 1.5, 1.5) }) : o;

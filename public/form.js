@@ -57,7 +57,17 @@
     return { choice, missing };
   }
 
-  const api = { MIN, MAX, inRange, cleanFields, choiceIds, resolveChoices };
+  // Tên các mục còn món rẻ hơn nằm ngoài nhóm gợi ý đầu (phần tự chọn theo ngân sách chỉ xét nhóm đầu)
+  function cheaperBeyondTop(slots, skip, top = 4) {
+    return slots.filter(s => {
+      if (skip(s.key)) return false;
+      const prices = list => list.filter(o => o.p).map(o => o.p * (o.qty || s.qty));
+      const head = prices(s.opts.slice(0, top)), rest = prices(s.opts.slice(top));
+      return head.length > 0 && rest.length > 0 && Math.min(...rest) < Math.min(...head);
+    }).map(s => s.label);
+  }
+
+  const api = { MIN, MAX, inRange, cleanFields, choiceIds, resolveChoices, cheaperBeyondTop };
   if (typeof module !== 'undefined') module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

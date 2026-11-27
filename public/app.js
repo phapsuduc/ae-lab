@@ -173,7 +173,11 @@ function render(inp) {
   const warns = linkNotes.concat(r.warnings);
   for (let i = warns.length - 1; i >= 0; i--) if (/vượt ngân sách/.test(warns[i])) warns.splice(i, 1);
   if (inp.budget && fit.fitted && total <= inp.budget) warns.push(`Đã tự chọn phương án rẻ hơn để vừa ngân sách ${vnd(inp.budget)} (bạn vẫn đổi được từng dòng). Kiểm tra lại mô-men/dòng nếu đổi motor, driver hay pin.`);
-  if (inp.budget && total > inp.budget) warns.push(`Không vừa ngân sách ${vnd(inp.budget)}: với các phương án phù hợp trong thư viện, rẻ nhất khoảng ${vnd(Math.max(fit.min, 0))}. Thử giảm khối lượng/tốc độ/dốc, bỏ cảm biến, hoặc tick "Đã có" cho món CLB có sẵn.`);
+  if (inp.budget && total > inp.budget) {
+    const more = cheaperBeyondTop(r.slots, k => owned.has(k) || choice[k] !== undefined);
+    const hint = more.length ? ` Mục ${more.join(', ')} còn món rẻ hơn ở nhóm "Phù hợp khác": đổi tay được, nhưng tự kiểm điện áp, dòng và bảng chân của món đó.` : '';
+    warns.push(`Không vừa ngân sách ${vnd(inp.budget)}: tự chọn trong 4 gợi ý đầu mỗi mục thì rẻ nhất khoảng ${vnd(Math.max(fit.min, 0))}.${hint} Cũng có thể giảm khối lượng/tốc độ/dốc, bỏ cảm biến, hoặc tick "Đã có" cho món CLB có sẵn.`);
+  }
   // render() thay toàn bộ khung kết quả: nhớ ô đang chọn và mục "Cách tính" đang mở để khôi phục
   const act = document.activeElement, inOut = act && $('#out').contains(act);
   // select: chỉ trả focus cho người dùng bàn phím, tránh điện thoại bật lại bảng chọn

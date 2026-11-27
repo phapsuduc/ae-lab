@@ -1,7 +1,7 @@
 // Kiem phan web: gia tri tu link/AI, link chia se luu id, va CSP khong cho script viet thang trong HTML.
 // Chay: node tests/web.test.js
 const fs = require('fs'), path = require('path');
-const { cleanFields, choiceIds, resolveChoices, MIN, MAX } = require('../public/form.js');
+const { cleanFields, choiceIds, resolveChoices, cheaperBeyondTop, MIN, MAX } = require('../public/form.js');
 const { selectParts } = require('../public/engine.js');
 let n = 0, bad = 0;
 const check = (name, ok) => { n++; if (!ok) { bad++; console.log('HONG:', name); } };
@@ -28,6 +28,13 @@ check('mon bien mat thi bao', same(resolveChoices(slots, { motor: 'Z' }), { choi
 check('link cu dung so thu tu', same(resolveChoices(slots, { motor: 2 }), { choice: { motor: 2 }, missing: [] }));
 for (const v of [-1, 3, 1.5, 'constructor', 'length', null, {}]) check('lua chon la ' + JSON.stringify(v), same(resolveChoices(slots, { motor: v }), { choice: {}, missing: ['Motor'] }));
 check('ch khong phai doi tuong', same(resolveChoices(slots, 5), { choice: {}, missing: [] }));
+
+// canh bao ngan sach: chi ra muc con mon re hon ngoai 4 goi y dau
+const o = (...p) => p.map(x => ({ p: x }));
+const bs = [{ key: 'a', label: 'A', qty: 2, opts: o(50, 60, 70, 80, 40) }, { key: 'b', label: 'B', qty: 1, opts: o(50, 60, 70, 80, 90) }, { key: 'c', label: 'C', qty: 1, opts: o(50, 60) },
+  { key: 'd', label: 'D', qty: 4, opts: [...o(20, 20, 20, 20), { p: 70, qty: 1 }] }, { key: 'e', label: 'E', qty: 1, opts: o(50, 60, 70, 80, 0) }];
+check('muc con re hon', same(cheaperBeyondTop(bs, () => false), ['A', 'D']));
+check('bo muc da co / da chon', same(cheaperBeyondTop(bs, k => k === 'a'), ['D']));
 
 // du lieu that: id trong moi muc khong trung, va tran gia tri khong lam engine loi
 const D = {};

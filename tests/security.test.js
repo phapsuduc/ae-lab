@@ -68,6 +68,44 @@ async function workerTests() {
   assert.strictEqual(r.status, 429);
   assert.strictEqual((await r.json()).error, 'busy');
   assert.strictEqual(sent.length, 3, 'van goi Gemini sau khi het han muc');
+
+  // IPv6 dem theo /64; IPv4 (ke ca dang ::ffff:) dem tung dia chi
+  objs.clear();
+  Object.assign(env, { DAILY_LIMIT: '2', GLOBAL_DAILY_LIMIT: '1000' });
+  const code = async ip => (await ask(ip, { message: 'x' })).status;
+  assert.strictEqual(await code('2001:db8:1:2::1'), 200);
+  assert.strictEqual(await code('2001:DB8:1:2:ffff:0:0:9'), 200);
+  assert.strictEqual(await code('2001:0db8:0001:0002:a:b:c:d'), 429, 'doi dia chi trong cung /64 van phai bi chan');
+  assert.strictEqual(await code('2001:db8:1:3::1'), 200, '/64 khac dem rieng');
+  assert.strictEqual(await code('2001:db8::1'), 200);
+  for (const ip of ['::ffff:10.0.0.1', '::ffff:10.0.0.2', '::ffff:10.0.0.3', '10.0.0.4']) assert.strictEqual(await code(ip), 200, ip);
+  assert(objs.has('2001:db8:1:2::/64') && objs.has('2001:db8:0:0::/64') && objs.has('10.0.0.1'), 'ten bo dem sai: ' + [...objs.keys()]);
+
+  // than yeu cau lon, khong co Content-Length: dung doc som va tra 413
+  env.DAILY_LIMIT = '40';
+  const raw = (ip, body) => w.default.fetch(new Request('https://web/ask', { method: 'POST', headers: { Origin: 'https://web', 'CF-Connecting-IP': ip }, body, duplex: 'half' }), env);
+  let pulled = 0;
+  const big = new ReadableStream({ pull(c) { if (pulled >= 64e6) return c.close(); pulled += 65536; c.enqueue(new Uint8Array(65536).fill(97)); } });
+  assert.strictEqual((await raw('7.7.7.1', big)).status, 413);
+  assert(pulled < 1e6, 'van doc het than yeu cau: ' + pulled);
+  // chu tieng Viet bi cat giua hai doan van doc dung
+  const bytes = new TextEncoder().encode(JSON.stringify({ message: 'động cơ' }));
+  const split = new ReadableStream({ start(c) { for (const b of bytes) c.enqueue(Uint8Array.of(b)); c.close(); } });
+  assert.strictEqual((await raw('7.7.7.2', split)).status, 200);
+  assert(sent.at(-1).contents[0].parts[0].text.endsWith('USER: động cơ'));
+
+  // cau tra loi bi cat / rong thi bao loi; chu thuong tron ven van hien
+  const answer = async (text, finishReason) => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ finishReason, content: { parts: [{ text }] } }] }));
+    const res = await ask('8.8.' + Math.floor(Math.random() * 250) + '.1', { message: 'x' });
+    return { status: res.status, body: await res.json() };
+  };
+  for (const [text, why] of [['{"intent":"explain","reply":"Motor can', 'MAX_TOKENS'], ['{"reply":', 'STOP'], ['Motor can', 'MAX_TOKENS'], ['', 'SAFETY']]) {
+    const a = await answer(text, why);
+    assert(a.status === 502 && a.body.message && !a.body.result, 'khong bao loi voi ' + JSON.stringify(text));
+  }
+  assert.strictEqual((await answer('Chao ban', 'STOP')).body.result.reply, 'Chao ban');
+  assert.strictEqual((await answer('{"intent":"chat","reply":"ok"}', 'STOP')).body.result.reply, 'ok');
 }
 
 workerTests().then(() => console.log('security OK, codegen', cases, 'to hop')).catch(e => { console.error('FAIL: security', e.message); process.exit(1); });

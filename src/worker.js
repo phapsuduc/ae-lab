@@ -13,8 +13,34 @@ import INSTRUCT from './ai-instruct.md';   // wrangler.toml [[rules]] Text: nh�
 const PER_MINUTE = 20;   // số lần gọi tối đa mỗi IP trong một phút
 const GLOBAL_PER_MINUTE = 60;   // tổng số lần gọi Gemini tối đa trong một phút (mọi IP cộng lại)
 const GLOBAL_KEY = '*global*';   // tên object đếm chung; không trùng được với địa chỉ IP
+const MAX_BODY = 100000;   // số byte tối đa của một yêu cầu
 
 const limitOf = (v, fallback) => (v !== '' && v != null && Number.isFinite(+v) ? +v : fallback);
+
+// Một máy dùng IPv6 đổi được địa chỉ trong cả dải /64 của nó, nên IPv6 đếm theo /64. IPv4 đếm theo từng địa chỉ
+function counterName(ip) {
+  if (!ip.includes(':')) return ip;
+  if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1);   // IPv4 viết dạng ::ffff:1.2.3.4
+  const [head, tail] = ip.toLowerCase().split('::');
+  const left = head ? head.split(':') : [], right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(8 - left.length - right.length, 0)).fill('0'), ...right];
+  if (groups.length !== 8 || !groups.every(g => /^[0-9a-f]{1,4}$/.test(g))) return ip;
+  return groups.slice(0, 4).map(g => parseInt(g, 16).toString(16)).join(':') + '::/64';
+}
+
+// Đọc thân yêu cầu theo từng đoạn, quá trần thì dừng ngay (Content-Length có thể không có). Trả null nếu quá trần
+async function readLimited(req, max) {
+  if (!req.body) return '';
+  const reader = req.body.getReader(), dec = new TextDecoder();
+  let size = 0, out = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return out + dec.decode();
+    size += value.byteLength;
+    if (size > max) { reader.cancel().catch(() => {}); return null; }
+    out += dec.decode(value, { stream: true });
+  }
+}
 
 // Mỗi IP có đúng một object (thêm một object đếm chung) nên mọi instance Worker dùng chung một số đếm
 export class AskCounter extends DurableObject {
@@ -66,13 +92,13 @@ async function handle(req, env) {
 
     // Giới hạn theo IP (mỗi phút và mỗi ngày), đếm trong Durable Object. Đếm lỗi thì không gọi Gemini.
     const lim = limitOf(env.DAILY_LIMIT, 40);
-    const verdict = await env.ASK_COUNTER.getByName(ip).hit(PER_MINUTE, lim);
+    const verdict = await env.ASK_COUNTER.getByName(counterName(ip)).hit(PER_MINUTE, lim);
     if (verdict === 'rate') return json(env, { error: 'rate_limit', message: 'Bạn hỏi nhanh quá, đợi khoảng 1 phút rồi thử lại nhé.' }, 429);
     if (verdict !== 'ok') return json(env, { error: 'limit', message: 'Hôm nay bạn hỏi nhiều quá rồi, mai quay lại nhé.' }, 429);
 
-    if (+(req.headers.get('Content-Length') || 0) > 100000) return json(env, { error: 'too_large' }, 413);
+    if (+(req.headers.get('Content-Length') || 0) > MAX_BODY) return json(env, { error: 'too_large' }, 413);
     let body;
-    try { const raw = await req.text(); if (raw.length > 100000) return json(env, { error: 'too_large' }, 413); body = JSON.parse(raw); } catch { return json(env, { error: 'bad_json' }, 400); }
+    try { const raw = await readLimited(req, MAX_BODY); if (raw === null) return json(env, { error: 'too_large' }, 413); body = JSON.parse(raw); } catch { return json(env, { error: 'bad_json' }, 400); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json(env, { error: 'bad_request' }, 400);
     const message = String(body.message || '').slice(0, 800);
     if (!message.trim()) return json(env, { error: 'bad_request' }, 400);
@@ -113,7 +139,10 @@ async function handle(req, env) {
     let data;
     try { data = await r.json(); } catch { return json(env, { error: 'upstream', message: 'Trợ lý trả dữ liệu lỗi, thử lại.' }, 502); }
     const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-    try { return json(env, { result: JSON.parse(text) }); }
-    catch { return json(env, { result: { intent: 'chat', reply: text.slice(0, 800), fields: {}, assumptions: [], question: null } }); }
+    try { return json(env, { result: JSON.parse(text) }); } catch { /* không phải JSON: xét bên dưới */ }
+    // Câu trả lời bị cắt giữa chừng, rỗng hoặc JSON hỏng thì báo hỏi lại, đừng đưa chữ thô cho người dùng
+    const finish = data?.candidates?.[0]?.finishReason;
+    if (!text.trim() || /^\s*[[{`]/.test(text) || (finish && finish !== 'STOP')) return json(env, { error: 'upstream', message: 'Trợ lý trả lời dở dang, bạn hỏi lại hoặc hỏi ngắn hơn nhé.' }, 502);
+    return json(env, { result: { intent: 'chat', reply: text.slice(0, 800), fields: {}, assumptions: [], question: null } });
   }
 }

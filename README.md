@@ -205,7 +205,7 @@ Quy tắc tách chữ:
 
 ## Bảo mật
 
-- `/ask` giới hạn theo IP: 20 lần gọi mỗi phút và `DAILY_LIMIT` (40) lần mỗi ngày, sang ngày mới lúc 00:00 UTC. Số đếm nằm trong Durable Object `AskCounter` (mỗi IP một object). Người dùng chung một mạng (cùng IP) dùng chung giới hạn này; thấy chật thì tăng `DAILY_LIMIT` trong `wrangler.toml` hoặc `PER_MINUTE` trong `src/worker.js`.
+- `/ask` giới hạn theo IP: 20 lần gọi mỗi phút và `DAILY_LIMIT` (40) lần mỗi ngày, sang ngày mới lúc 00:00 UTC. Số đếm nằm trong Durable Object `AskCounter` (mỗi IP một object; IPv6 tính theo dải /64). Ngoài ra có trần chung cho cả web: `GLOBAL_DAILY_LIMIT` (500) câu mỗi ngày. Người dùng chung một mạng (cùng IPv4 hoặc cùng /64) dùng chung giới hạn theo IP; thấy chật thì tăng `DAILY_LIMIT` trong `wrangler.toml` hoặc `PER_MINUTE` trong `src/worker.js`.
 - Giới hạn theo IP không chặn được người gọi từ nhiều IP. Gói Free của Durable Objects có hạn mức mỗi ngày; vượt hạn mức thì trợ lý AI báo lỗi và không gọi Gemini.
 - WAF Rate limiting rules gắn theo tên miền (zone) của mình; muốn dùng thì cần gắn tên miền riêng thay cho `*.workers.dev`.
 - Nên đặt quota / giới hạn chi tiêu cho key trong Google AI Studio, phòng khi bị lạm dụng.

@@ -1,10 +1,8 @@
-2026-11-30: {'ok': 1550, 'out': 79, 'fail': 0, 'skip': 15, 'chg': 8, 'chk': 0}
-Theo shop: {'robotstore.vn': {'skip': 7}, 'dientunguyenhien.vn': {'skip': 8}, 'dientutuyetnga.com': {'ok': 787, 'out': 69}, 'nshopvn.com': {'out': 3, 'ok': 12}, 'thegioiic.com': {'ok': 396, 'out': 7}, 'hshop.vn': {'ok': 113}, 'icdayroi.com': {'ok': 242}}
-GIA MOT-161 65000->75000
-GIA MOT-163 65000->80000
-GIA MOT-T072 152760->103740
-GIA MOT-T073 152760->103740
-GIA MOT-T074 152760->103740
-GIA SEN-H13 1242000->1296000
-GIA DRV-T012 25080->27972
-GIA PWR-228 270000->280000
+2026-12-07: {'ok': 1539, 'out': 90, 'fail': 0, 'skip': 15, 'chg': 6, 'chk': 0}
+Theo shop: {'robotstore.vn': {'skip': 7}, 'dientunguyenhien.vn': {'skip': 8}, 'dientutuyetnga.com': {'ok': 788, 'out': 68}, 'nshopvn.com': {'out': 4, 'ok': 11}, 'thegioiic.com': {'ok': 385, 'out': 18}, 'hshop.vn': {'ok': 113}, 'icdayroi.com': {'ok': 242}}
+GIA BMS-T006 1247400->1023120
+GIA PWR-062 55000->70000
+GIA PWR-176 22000->25000
+GIA SEN-016 35000->40000
+GIA SEN-017 45000->46000
+GIA SEN-103 44000->100000
